@@ -90,6 +90,9 @@ pub struct AppConfig {
     /// 挂件独立主题偏好；为 None 时跟随主界面全局 theme
     #[serde(default)]
     pub widget_theme: Option<String>,
+    /// 挂件上次手动选中的固定 IP 方案 id；未命中时回退首套
+    #[serde(default)]
+    pub widget_profile: Option<String>,
     /// 启动管理员权限询问是否已被用户选择“暂不”（置 true 后不再自动弹窗，可在设置页手动启用）
     #[serde(default)]
     pub admin_prompt_dismissed: Option<bool>,

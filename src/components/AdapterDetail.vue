@@ -36,6 +36,13 @@ const editForm = reactive({
 	dns2: '',
 });
 
+/// 名称是否被用户手动编辑过；未改过则默认名随 IP / 类型自动联动
+const nameTouched = ref(false);
+/// 按当前类型与 IP 生成的默认方案名
+const defaultName = computed(() =>
+	editForm.mode === 'static' ? `固定IP ${editForm.ip || ''}`.trim() : 'DHCP',
+);
+
 const adapter = computed(() => currentAdapter());
 
 /** 顶部信息表当前展示的协议族（IPv6 仅只读展示） */
@@ -268,43 +275,91 @@ function openEdit(p: IpProfile) {
 	editForm.gateway = p.gateway ?? '';
 	editForm.dns1 = p.dns1 ?? '';
 	editForm.dns2 = p.dns2 ?? '';
+	nameTouched.value = false;
+	toastMsg.value = '';
 	editVisible.value = true;
 }
 
 function openNewProfile() {
 	creatingProfile.value = true;
 	editProfileId.value = '';
-	editForm.name = '';
+	editForm.name = defaultName.value;
 	editForm.mode = mode.value;
 	editForm.ip = form.ip;
 	editForm.mask = form.mask;
 	editForm.gateway = form.gateway;
 	editForm.dns1 = form.dns1;
 	editForm.dns2 = form.dns2;
+	nameTouched.value = false;
+	toastMsg.value = '';
 	editVisible.value = true;
 }
 
-async function confirmEdit() {
-	if (!editForm.name.trim()) {
-		ElMessage.warning('请填写配置名称');
-		return;
+watch(() => [editForm.ip, editForm.mode], () => {
+	if (!nameTouched.value) editForm.name = defaultName.value;
+});
+
+/// 弹窗内校验提示：常驻显示，阻断原因解除后清除
+const toastMsg = ref('');
+/// 提取文本中首个合法 IPv4，识别不到返回 null
+function firstIpIn(text: string): string | null {
+	const m = text.trim().match(
+		/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/,
+	);
+	return m && ipRe.test(m[1]) ? m[1] : null;
+}
+
+/// 名称一致性校验：关键词触发，首个地址串与对应配置比对，返回首个不一致项
+function nameMismatch(): string | null {
+	const lower = editForm.name.trim().toLowerCase();
+	const checks: Array<{ kws: string[]; conf: string; label: string }> = [
+		{ kws: ['ip'], conf: editForm.ip, label: 'IP' },
+		{ kws: ['网关'], conf: editForm.gateway, label: '默认网关' },
+		{ kws: ['掩码'], conf: editForm.mask, label: '子网掩码' },
+		{ kws: ['主dns', '首选dns'], conf: editForm.dns1, label: '首选 DNS' },
+		{ kws: ['备dns', '备用dns'], conf: editForm.dns2, label: '备用 DNS' },
+	];
+	for (const c of checks) {
+		if (c.kws.some((k) => lower.includes(k))) {
+			const nameVal = firstIpIn(editForm.name);
+			if (nameVal && nameVal !== c.conf.trim()) {
+				return `名称中的 ${c.label}（${nameVal}）与实际配置（${c.conf.trim()}）不一致，请修改一致后再保存`;
+			}
+		}
 	}
+	return null;
+}
+
+/// 首个阻断原因：基础校验优先，其次名称一致性；全部通过返回 null
+function firstBlockReason(): string | null {
 	if (editForm.mode === 'static') {
-		if (!ipRe.test(editForm.ip)) {
-			ElMessage.warning('请填写合法的 IP 地址');
-			return;
-		}
-		if (!editForm.mask.trim()) {
-			ElMessage.warning('请填写子网掩码');
-			return;
-		}
+		if (!ipRe.test(editForm.ip)) return '请填写合法的 IP 地址';
+		if (!editForm.mask.trim()) return '请填写子网掩码';
 	}
+	return nameMismatch();
+}
+
+/// 是否允许保存
+const canSave = computed(() => !firstBlockReason());
+
+watch(
+	() => [
+		editForm.name, editForm.ip, editForm.mask, editForm.gateway,
+		editForm.dns1, editForm.dns2, editForm.mode,
+	],
+	() => {
+		toastMsg.value = firstBlockReason() ?? '';
+	},
+);
+
+async function confirmEdit() {
+	const finalName = editForm.name.trim() || defaultName.value;
 	const existing = appConfig.value.profiles.find(
 		(x) => x.id === editProfileId.value,
 	);
 	if (creatingProfile.value) {
 		appConfig.value.profiles.push({
-			id: crypto.randomUUID(), name: editForm.name.trim(), mode: editForm.mode,
+			id: crypto.randomUUID(), name: finalName, mode: editForm.mode,
 			ip: editForm.mode === 'static' ? editForm.ip || null : null,
 			mask: editForm.mode === 'static' ? editForm.mask || null : null,
 			gateway: editForm.mode === 'static' ? editForm.gateway || null : null,
@@ -321,7 +376,7 @@ async function confirmEdit() {
 		editVisible.value = false;
 		return;
 	}
-	existing.name = editForm.name.trim();
+	existing.name = finalName;
 	existing.mode = editForm.mode;
 	existing.ip = editForm.mode === 'static' ? editForm.ip || null : null;
 	existing.mask = editForm.mode === 'static' ? editForm.mask || null : null;
@@ -655,6 +710,7 @@ async function saveProfile() {
 				<el-form-item label="配置名称">
 					<el-input
 						v-model="editForm.name"
+						@input="nameTouched = true"
 						placeholder="请输入配置名称" />
 				</el-form-item>
 				<el-form-item label="配置类型">
@@ -691,9 +747,13 @@ async function saveProfile() {
 						placeholder="如 119.29.29.29" />
 				</el-form-item>
 			</el-form>
+			<div v-if="toastMsg" class="profile-toast" role="alert">
+				<span class="profile-toast__icon">!</span>
+				<span class="profile-toast__text">{{ toastMsg }}</span>
+			</div>
 			<template #footer>
 				<el-button @click="editVisible = false">取消</el-button>
-				<el-button type="primary" @click="confirmEdit"
+				<el-button type="primary" :disabled="!canSave" @click="confirmEdit"
 					>{{ creatingProfile ? '创建配置' : '保存修改' }}</el-button
 				>
 			</template>
@@ -1152,6 +1212,33 @@ async function saveProfile() {
 :global(.profile-dialog .el-dialog__footer) {
 	padding: 12px 22px 18px;
 	border-top: 1px solid var(--panel-border);
+}
+.profile-toast {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	margin: 0 0 13px;
+	font-size: 11px;
+	line-height: 1.5;
+	color: var(--danger);
+}
+.profile-toast__icon {
+	flex: none;
+	width: 15px;
+	height: 15px;
+	margin-top: 1px;
+	border-radius: 50%;
+	background: var(--danger);
+	color: #fff;
+	font-size: 10px;
+	font-weight: 700;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+.profile-toast__text {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 .profile-dialog-form {
 	display: grid;

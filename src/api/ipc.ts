@@ -113,6 +113,9 @@ export const setWidgetOpacity = (opacity: number) =>
 export const setWidgetTheme = (theme: "light" | "dark") =>
   invoke<void>("set_widget_theme", { theme });
 
+export const setWidgetProfile = (id: string | null) =>
+  invoke<void>("set_widget_profile", { id });
+
 export const saveWidgetSize = (width: number, height: number) =>
   invoke<void>("save_widget_size", { width, height });
 

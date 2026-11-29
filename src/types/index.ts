@@ -60,6 +60,8 @@ export interface AppConfig {
   theme?: "light" | "dark" | null;
   /// 挂件独立主题偏好；为 null 时跟随主界面全局 theme
   widget_theme?: "light" | "dark" | null;
+  /// 挂件上次手动选中的固定 IP 方案 id；未命中时回退首套
+  widget_profile?: string | null;
   /** 启动管理员询问是否已选“暂不”（true 后不再自动弹窗，可在设置页手动启用） */
   admin_prompt_dismissed?: boolean | null;
   elevate_on_startup?: boolean | null;
