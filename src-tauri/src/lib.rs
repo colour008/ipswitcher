@@ -1,6 +1,7 @@
 mod config;
 mod autostart;
 mod diag;
+mod dns;
 mod elevate;
 mod encoding;
 mod netcfg;
@@ -135,6 +136,34 @@ fn save_config_cmd(
         publish_traffic_monitor_enabled(&app, enabled);
     }
     Ok(())
+}
+
+#[tauri::command]
+fn save_dns_profiles(app: AppHandle, profiles: Vec<types::DnsCustomProfile>) -> Result<(), String> {
+    config::update_dns_config(&app, |config| config.custom_dns_profiles = profiles)
+}
+
+#[tauri::command]
+fn save_dns_presets(app: AppHandle, presets: Vec<types::DnsCustomProfile>) -> Result<(), String> {
+    let mut ids = std::collections::HashSet::new();
+    let valid_ip = |value: &str| {
+        value.parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|ip| (1..224).contains(&ip.octets()[0]))
+    };
+    for item in &presets {
+        if item.id.trim().is_empty()
+            || !ids.insert(&item.id)
+            || !matches!(item.region.as_str(), "domestic" | "international")
+            || item.name.trim().is_empty()
+            || item.vendor.trim().is_empty()
+            || !valid_ip(&item.primary)
+            || item.secondary.as_deref().is_some_and(|ip| !valid_ip(ip) || ip == item.primary)
+        {
+            return Err(format!("厂商 DNS 预置无效：{}", item.id));
+        }
+    }
+    let presets = serde_json::to_value(&presets).map_err(|e| e.to_string())?;
+    config::update_dns_config(&app, |config| config.dns_presets = Some(presets))
 }
 
 fn publish_traffic_monitor_enabled(app: &AppHandle, enabled: bool) {
@@ -500,6 +529,10 @@ pub fn run() {
             netcfg::apply_static,
             netcfg::apply_dhcp,
             netcfg::apply_dns,
+            dns::probe_dns_servers,
+            dns::get_isp_dns,
+            save_dns_profiles,
+            save_dns_presets,
             netcfg::set_adapter_enabled,
             netcfg::open_network_connections,
             netcfg::rename_adapter,

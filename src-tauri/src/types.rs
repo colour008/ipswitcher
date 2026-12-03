@@ -18,6 +18,8 @@ pub struct AdapterInfo {
     pub subnet_mask: Vec<String>,
     pub gateway: Option<String>,
     pub dns: Vec<String>,
+    #[serde(default)]
+    pub ipv4_dns_mode: Option<Ipv4DnsMode>,
     /// IPv6 地址列表（已去除 %区域编号）
     #[serde(default)]
     pub ipv6: Vec<String>,
@@ -30,6 +32,14 @@ pub struct AdapterInfo {
     /// IPv6 DNS 服务器列表
     #[serde(default)]
     pub ipv6_dns: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ipv4DnsMode {
+    Static,
+    Dhcp,
+    Automatic,
 }
 
 /// 保存的静态 IP 方案
@@ -50,6 +60,7 @@ pub struct IpProfile {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
     pub default_adapter: Option<String>,
+    #[serde(default)]
     pub profiles: Vec<IpProfile>,
     /// 网卡列表展示顺序（按接口别名排列，未记录的网卡追加在末尾）
     #[serde(default)]
@@ -93,6 +104,12 @@ pub struct AppConfig {
     /// 挂件上次手动选中的固定 IP 方案 id；未命中时回退首套
     #[serde(default)]
     pub widget_profile: Option<String>,
+    /// 用户自定义的常用 DNS 条目
+    #[serde(default)]
+    pub custom_dns_profiles: Vec<DnsCustomProfile>,
+    /// 用户保存的厂商 DNS 清单。保留手动编辑的原值，避免无效 DNS 条目影响其它设置。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns_presets: Option<serde_json::Value>,
     /// 启动管理员权限询问是否已被用户选择“暂不”（置 true 后不再自动弹窗，可在设置页手动启用）
     #[serde(default)]
     pub admin_prompt_dismissed: Option<bool>,
@@ -114,5 +131,22 @@ pub struct HostHistory {
     pub hostname: Option<String>,
     #[serde(default)]
     pub mac: Option<String>,
+}
+
+/// 常用 DNS 条目，用于厂商预置和用户自定义方案。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DnsCustomProfile {
+    pub id: String,
+    /// domestic / international
+    pub region: String,
+    /// 厂商分组名称
+    pub vendor: String,
+    /// 节点 / 方案名称
+    pub name: String,
+    /// 首选 IPv4
+    pub primary: String,
+    /// 备用 IPv4（可选）
+    #[serde(default)]
+    pub secondary: Option<String>,
 }
 

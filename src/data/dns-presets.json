@@ -1,0 +1,18 @@
+[
+  { "id": "ali", "region": "domestic", "vendor": "阿里 AliDNS", "name": "阿里 AliDNS", "primary": "223.5.5.5", "secondary": "223.6.6.6" },
+  { "id": "tencent", "region": "domestic", "vendor": "腾讯 DNSPod", "name": "腾讯 DNSPod", "primary": "119.29.29.29", "secondary": "182.254.116.116" },
+  { "id": "baidu", "region": "domestic", "vendor": "百度 BaiduDNS", "name": "百度 BaiduDNS", "primary": "180.76.76.76" },
+  { "id": "114", "region": "domestic", "vendor": "114DNS", "name": "114DNS", "primary": "114.114.114.114", "secondary": "114.114.115.115" },
+  { "id": "sdu", "region": "domestic", "vendor": "CNNIC", "name": "CNNIC SDNS", "primary": "1.2.4.8", "secondary": "210.2.4.8" },
+  { "id": "360", "region": "domestic", "vendor": "360 安全 DNS", "name": "360 安全 DNS", "primary": "101.226.4.6", "secondary": "218.30.118.6" },
+  { "id": "360-unicom", "region": "domestic", "vendor": "360 安全 DNS", "name": "360 安全 DNS · 联通", "primary": "123.125.81.6", "secondary": "140.207.198.6" },
+  { "id": "114-safe", "region": "domestic", "vendor": "114DNS", "name": "114DNS · 安全版", "primary": "114.114.114.119", "secondary": "114.114.115.119" },
+  { "id": "cloudflare", "region": "international", "vendor": "Cloudflare", "name": "Cloudflare", "primary": "1.1.1.1", "secondary": "1.0.0.1" },
+  { "id": "google", "region": "international", "vendor": "Google", "name": "Google", "primary": "8.8.8.8", "secondary": "8.8.4.4" },
+  { "id": "quad9", "region": "international", "vendor": "Quad9", "name": "Quad9", "primary": "9.9.9.9", "secondary": "149.112.112.112" },
+  { "id": "adguard", "region": "international", "vendor": "AdGuard DNS", "name": "AdGuard DNS", "primary": "94.140.14.14", "secondary": "94.140.15.15" },
+  { "id": "opendns", "region": "international", "vendor": "OpenDNS", "name": "OpenDNS", "primary": "208.67.222.222", "secondary": "208.67.220.220" },
+  { "id": "control-d", "region": "international", "vendor": "Control D", "name": "Control D · 无过滤", "primary": "76.76.2.0", "secondary": "76.76.10.0" },
+  { "id": "dns-sb", "region": "international", "vendor": "DNS.SB", "name": "DNS.SB", "primary": "185.222.222.222", "secondary": "45.11.45.11" },
+  { "id": "cleanbrowsing", "region": "international", "vendor": "CleanBrowsing", "name": "CleanBrowsing · 安全过滤", "primary": "185.228.168.9", "secondary": "185.228.169.9" }
+]

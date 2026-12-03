@@ -57,6 +57,7 @@ import {
 } from '@element-plus/icons-vue';
 
 const Diagnostics = defineAsyncComponent(() => import('@/components/Diagnostics.vue'));
+const CommonDns = defineAsyncComponent(() => import('@/components/CommonDns.vue'));
 const NetworkScan = defineAsyncComponent(() => import('@/components/NetworkScan.vue'));
 const UpdateDialog = defineAsyncComponent(() => import('@/components/UpdateDialog.vue'));
 
@@ -730,6 +731,9 @@ function openUpdateDialog() {
 					</el-tab-pane>
 					<el-tab-pane label="网络诊断" name="diag" lazy>
 						<Diagnostics />
+					</el-tab-pane>
+					<el-tab-pane label="常用 DNS" name="dns" lazy>
+						<CommonDns />
 					</el-tab-pane>
 				</el-tabs>
 			</section>

@@ -80,25 +80,28 @@ npm run app:build
 
 ## 配置持久化
 
-- 便携版：可执行文件同级目录 `config.json`（存在 `portable.marker` 标记时启用）
+- 便携版和绿色单文件版：可执行文件同级目录 `config.json`
 - 安装版：`%APPDATA%\com.jamhoo.ipswitcher\config.json`
+
+常用 DNS 页内可以编辑厂商预置、添加和编辑自定义条目。编辑厂商条目时，完整厂商清单会写入 `dns_presets`；自定义条目仍保存在 `custom_dns_profiles`。保存条目只更新清单，需要点击「应用」才会更改网卡 DNS。
+
+旧配置缺少 `dns_presets` 时会使用[内置清单](src/data/dns-presets.json)；手动设为 `[]` 可以清空厂商预置，自定义条目仍可使用。手动修改文件后重启应用即可生效。厂商条目的 `id` 需在清单内唯一，`region` 为 `domestic` 或 `international`，`vendor` 和 `name` 分别为厂商和方案名称，`primary` 为 IPv4 地址，`secondary` 可省略或设为 `null`。
 
 ## 下载产物
 
-最新版本见 [Releases](https://github.com/colour008/ipswitcher/releases)，当前 v2.4.1 产物如下：
+最新版本见 [Releases](https://github.com/colour008/ipswitcher/releases)，当前 v2.4.2 产物如下：
 
 | 产物 | 文件 | 说明 |
 | --- | --- | --- |
-| NSIS 安装包 | [IPSwitcher_2.4.1_x64-setup.exe](https://github.com/colour008/ipswitcher/releases/download/v2.4.1/IPSwitcher_2.4.1_x64-setup.exe) | x64 安装包，可选安装路径、创建桌面快捷方式 |
-| 绿色便携版 | [IPSwitcher_v2.4.1_portable.zip](https://github.com/colour008/ipswitcher/releases/download/v2.4.1/IPSwitcher_v2.4.1_portable.zip) | 解压即用，配置保存在程序同级目录 |
-| 免安装单文件 | [IPSwitcher.exe](https://github.com/colour008/ipswitcher/releases/download/v2.4.1/IPSwitcher.exe) | 单文件可执行程序 |
+| NSIS 安装包 | [IPSwitcher_2.4.2_x64-setup.exe](https://github.com/colour008/ipswitcher/releases/download/v2.4.2/IPSwitcher_2.4.2_x64-setup.exe) | x64 安装包，可选安装路径、创建桌面快捷方式 |
+| 绿色便携版 | [IPSwitcher_v2.4.2_portable.zip](https://github.com/colour008/ipswitcher/releases/download/v2.4.2/IPSwitcher_v2.4.2_portable.zip) | 解压即用，配置保存在程序同级目录 |
+| 免安装单文件 | [IPSwitcher.exe](https://github.com/colour008/ipswitcher/releases/download/v2.4.2/IPSwitcher.exe) | 单文件可执行程序 |
 
 ## 路线图
 
 **基础体验**
 
 - 配置备份与导入导出（JSON）
-- 常用 DNS 快捷切换
 
 **核心能力**
 

@@ -12,6 +12,7 @@ export interface AdapterInfo {
   subnet_mask: string[];
   gateway: string | null;
   dns: string[];
+  ipv4_dns_mode?: 'static' | 'dhcp' | 'automatic' | null;
   ipv6: string[];
   ipv6_prefix: string[];
   ipv6_gateway: string | null;
@@ -62,6 +63,10 @@ export interface AppConfig {
   widget_theme?: "light" | "dark" | null;
   /// 挂件上次手动选中的固定 IP 方案 id；未命中时回退首套
   widget_profile?: string | null;
+  /// 用户自定义的常用 DNS 条目
+  custom_dns_profiles?: DnsCustomItem[];
+  /// 手动编辑的厂商 DNS 清单，使用前需验证。
+  dns_presets?: unknown;
   /** 启动管理员询问是否已选“暂不”（true 后不再自动弹窗，可在设置页手动启用） */
   admin_prompt_dismissed?: boolean | null;
   elevate_on_startup?: boolean | null;
@@ -132,4 +137,69 @@ export interface UpdateInfo {
 export interface UpdateProgress {
   downloaded: number;
   total: number;
+}
+
+/** DNS 测速区域：国内 / 国际 */
+export type DnsRegion = 'domestic' | 'international';
+export type DnsTransport = 'udp' | 'tcp';
+
+/** DNS 单条测速状态 */
+export type DnsProbeStatus = 'idle' | 'running' | 'ok' | 'timeout' | 'error';
+
+/** 常用 DNS 条目（预置 + 自定义合并后的视图模型） */
+export interface DnsPresetItem {
+  id: string;
+  region: DnsRegion;
+  /** 厂商分组名称 */
+  vendor: string;
+  /** 节点 / 方案名称 */
+  name: string;
+  primary: string;
+  secondary?: string;
+  isCustom?: boolean;
+}
+
+/** 持久化到配置的自定义 DNS 条目 */
+export interface DnsCustomItem {
+  id: string;
+  region: DnsRegion;
+  vendor: string;
+  name: string;
+  primary: string;
+  secondary?: string | null;
+}
+
+/** 单次测速请求目标 */
+export interface DnsProbeTarget {
+  id: string;
+  ip: string;
+  domain: string;
+  rounds?: number;
+  timeout_ms?: number;
+  cold_query?: boolean;
+}
+
+/** 单条 DNS 测速结果 */
+export interface DnsProbeResult {
+  id: string;
+  ip: string;
+  domain: string;
+  avg_ms: number | null;
+  min_ms: number | null;
+  max_ms: number | null;
+  success_count: number;
+  total_rounds: number;
+  timeout_count: number | null;
+  timeout_ms: number;
+  nxdomain_count: number;
+  status: 'ok' | 'timeout' | 'error';
+  error_msg?: string | null;
+}
+
+/** 运营商 / DHCP 下发 DNS 信息 */
+export interface IspDnsInfo {
+  adapter_name: string;
+  dhcp_enabled: boolean | null;
+  dns_list: string[];
+  source: 'dhcp' | 'interface_dhcp_config' | 'none';
 }

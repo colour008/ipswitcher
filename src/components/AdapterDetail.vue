@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import AdapterKindIcon from './AdapterKindIcon.vue';
+import ProtocolSwitch from './ProtocolSwitch.vue';
 import {
 	applyDhcp,
 	applyDns,
@@ -47,6 +49,10 @@ const adapter = computed(() => currentAdapter());
 
 /** 顶部信息表当前展示的协议族（IPv6 仅只读展示） */
 const ipFamily = ref<'ipv4' | 'ipv6'>('ipv4');
+const ipFamilies = [
+	{ value: 'ipv4', label: 'IPv4' },
+	{ value: 'ipv6', label: 'IPv6' },
+] as const;
 
 const ipv6List = computed(() => adapter.value?.ipv6 ?? []);
 const ipv6Prefix = computed(() => adapter.value?.ipv6_prefix ?? []);
@@ -85,32 +91,6 @@ const shownDns2 = computed(() =>
 		? adapter.value?.ipv6_dns[1] ?? ''
 		: adapter.value?.dns[1] ?? '',
 );
-
-const adapterKind = computed(() => {
-	const identity = `${adapter.value?.name ?? ''} ${adapter.value?.description ?? ''}`.toLowerCase();
-	if (/bluetooth|蓝牙|personal area network|\bpan\b/.test(identity)) {
-		return { kind: 'bluetooth', label: '蓝牙网络' };
-	}
-	if (/wi-?fi|wlan|wireless|802\.11|无线网络|无线网卡/.test(identity)) {
-		return { kind: 'wifi', label: '无线网络' };
-	}
-	if (/cellular|mobile broadband|wwan|\b(?:4g|5g|lte|nr)\b|蜂窝网络|移动宽带/.test(identity)) {
-		return { kind: 'cellular', label: '移动网络' };
-	}
-	if (/rndis|usb tether|usb network|网络共享|usb 网卡/.test(identity)) {
-		return { kind: 'usb', label: 'USB 网络' };
-	}
-	if (/virtual|vmnet|hyper-v|\bvethernet\b|\btap\b|\btun\b|vpn|wireguard|openvpn|zerotier|tailscale|loopback|docker|wsl|虚拟网卡|虚拟以太网|隧道/.test(identity)) {
-		return { kind: 'virtual', label: '虚拟网络' };
-	}
-	if (/ethernet|有线|以太网|local area connection|\blan\b|\d+(?:\.\d+)?\s*gbe\b|\bgigabit\b|fast ethernet|realtek/.test(identity)) {
-		return { kind: 'wired', label: '有线网络' };
-	}
-	if (/\busb\b/.test(identity)) {
-		return { kind: 'usb', label: 'USB 网络' };
-	}
-	return { kind: 'default', label: '网络设备' };
-});
 
 function fillFromAdapter() {
 	const a = adapter.value;
@@ -448,68 +428,10 @@ async function saveProfile() {
 			<div class="current-head">
 				<div class="current-info">
 					<div class="current-title">
-						<span
-							class="current-kind-icon"
-							:class="[`kind-${adapterKind.kind}`, { 'is-disconnected': adapter?.status !== 'connected' }]"
-							:title="adapterKind.label"
-							:aria-label="adapterKind.label"
-							aria-hidden="false">
-							<svg v-if="adapterKind.kind === 'wired'" viewBox="0 0 24 24" aria-hidden="true">
-								<rect x="4" y="4" width="16" height="16" rx="3" />
-								<path d="M8 4v5m4-5v5m4-5v5M4 11h16M9 15h.01M12 15h.01M15 15h.01" />
-							</svg>
-							<svg v-else-if="adapterKind.kind === 'wifi'" viewBox="0 0 24 24" aria-hidden="true">
-								<path d="M4.5 9a12 12 0 0 1 15 0M7.5 12a7.5 7.5 0 0 1 9 0M10.5 15a3 3 0 0 1 3 0" />
-								<circle cx="12" cy="18" r="1" />
-							</svg>
-							<svg v-else-if="adapterKind.kind === 'bluetooth'" viewBox="0 0 24 24" aria-hidden="true">
-								<path d="m7 7 10 10-5 4V3l5 4L7 17" />
-							</svg>
-							<svg v-else-if="adapterKind.kind === 'cellular'" viewBox="0 0 24 24" aria-hidden="true">
-								<path d="M4 20v-4m5 4v-7m5 7V9m5 11V4" />
-							</svg>
-							<svg v-else-if="adapterKind.kind === 'usb'" viewBox="0 0 24 24" aria-hidden="true">
-								<path d="M12 21V5m0 0L8.5 8.5M12 5l3.5 3.5M12 13l-4 4m4-4 4 4" />
-								<circle cx="12" cy="3" r="1.5" />
-								<rect x="14.5" y="16" width="3" height="3" rx=".5" />
-								<circle cx="7" cy="18" r="1.5" />
-							</svg>
-							<svg v-else-if="adapterKind.kind === 'virtual'" viewBox="0 0 24 24" aria-hidden="true">
-								<rect x="4" y="4" width="16" height="6" rx="2" />
-								<rect x="4" y="14" width="16" height="6" rx="2" />
-								<path d="M8 7h.01M8 17h.01M12 10v4" />
-							</svg>
-							<svg v-else viewBox="0 0 24 24" aria-hidden="true">
-								<circle cx="12" cy="12" r="3" />
-								<circle cx="5" cy="6" r="1.5" />
-								<circle cx="19" cy="6" r="1.5" />
-								<circle cx="5" cy="18" r="1.5" />
-								<circle cx="19" cy="18" r="1.5" />
-								<path d="m9.5 10-3-3m8 3 3-3m-8 7-3 3m8-3 3 3" />
-							</svg>
-						</span>
+						<AdapterKindIcon :adapter="adapter" />
 						<span class="current-name">{{ adapter?.name || '未选择网卡' }}</span>
 						<span v-if="adapter?.description" class="current-sub" :title="adapter.description">（{{ adapter.description }}）</span>
-						<div class="family-switch" role="tablist" aria-label="协议族切换">
-							<span
-								class="family-thumb"
-								:class="{ 'is-right': ipFamily === 'ipv6' }"
-								aria-hidden="true"></span>
-							<button
-								type="button"
-								class="family-option"
-								:class="{ 'is-on': ipFamily === 'ipv4' }"
-								@click="ipFamily = 'ipv4'">
-								IPv4
-							</button>
-							<button
-								type="button"
-								class="family-option"
-								:class="{ 'is-on': ipFamily === 'ipv6' }"
-								@click="ipFamily = 'ipv6'">
-								IPv6
-							</button>
-						</div>
+						<ProtocolSwitch v-model="ipFamily" class="ip-family-switch" :options="ipFamilies" label="协议族切换" />
 					</div>
 				</div>
 				<el-tooltip
@@ -812,46 +734,6 @@ async function saveProfile() {
 	font-size: 14px;
 	font-weight: 650;
 }
-.current-kind-icon {
-	display: inline-grid;
-	place-items: center;
-	width: 17px;
-	height: 17px;
-	flex: none;
-}
-.current-kind-icon svg {
-	width: 100%;
-	height: 100%;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 1.8;
-	stroke-linecap: round;
-	stroke-linejoin: round;
-}
-.current-kind-icon.kind-wired {
-	color: #169b63;
-}
-.current-kind-icon.kind-wifi {
-	color: #3478e5;
-}
-.current-kind-icon.kind-bluetooth {
-	color: #7756d8;
-}
-.current-kind-icon.kind-cellular {
-	color: #0b91b2;
-}
-.current-kind-icon.kind-usb {
-	color: #138e9e;
-}
-.current-kind-icon.kind-virtual {
-	color: #8862d7;
-}
-.current-kind-icon.kind-default {
-	color: var(--text-secondary);
-}
-.current-kind-icon.is-disconnected {
-	opacity: 0.55;
-}
 .current-name {
 	min-width: 0;
 	overflow: hidden;
@@ -869,60 +751,8 @@ async function saveProfile() {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-.family-switch {
-	flex: none;
-	position: relative;
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	align-items: center;
-	gap: 2px;
+.ip-family-switch {
 	margin-left: 2px;
-	padding: 2px;
-	background: var(--app-bg);
-	border: 1px solid var(--panel-border);
-	border-radius: 999px;
-}
-.family-thumb {
-	position: absolute;
-	top: 2px;
-	bottom: 2px;
-	left: 2px;
-	width: calc((100% - 6px) / 2);
-	border-radius: 999px;
-	background: var(--accent);
-	box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 38%, transparent);
-	transition: transform 0.3s cubic-bezier(0.34, 0.8, 0.4, 1);
-}
-.family-thumb.is-right {
-	transform: translateX(calc(100% + 2px));
-}
-.family-option {
-	position: relative;
-	z-index: 1;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	height: 24px;
-	padding: 0 12px;
-	border: 0;
-	border-radius: 999px;
-	background: transparent;
-	color: var(--text-secondary);
-	font-size: 11px;
-	font-weight: 550;
-	line-height: 1;
-	cursor: pointer;
-	transition: color 0.28s ease;
-}
-.family-option:hover:not(.is-on) {
-	color: var(--text-primary);
-}
-.family-option.is-on {
-	color: #fff;
-}
-.family-option:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
 }
 .copy-btn {
 	flex: none;

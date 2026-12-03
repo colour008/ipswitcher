@@ -12,6 +12,9 @@ export function normalizeConfig(cfg: AppConfig): AppConfig {
   if (Array.isArray(cfg.pinned)) {
     cfg.pinned = [...new Set(cfg.pinned.filter((n) => typeof n === "string" && n.trim()))];
   }
+  if (!Array.isArray(cfg.custom_dns_profiles)) {
+    cfg.custom_dns_profiles = [];
+  }
   return cfg;
 }
 

@@ -1587,9 +1587,10 @@ checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 
 [[package]]
 name = "ipswitcher"
-version = "2.4.1"
+version = "2.4.2"
 dependencies = [
  "futures-util",
+ "getrandom 0.3.4",
  "hex",
  "reqwest",
  "serde",
@@ -1597,7 +1598,9 @@ dependencies = [
  "sha2",
  "tauri",
  "tauri-build",
+ "tokio",
  "windows-sys 0.61.2",
+ "winreg",
  "zip",
 ]
 

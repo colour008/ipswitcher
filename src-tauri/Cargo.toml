@@ -1,6 +1,6 @@
 [package]
 name = "ipswitcher"
-version = "2.4.1"
+version = "2.4.2"
 description = "网卡 IP 快速切换工具"
 authors = ["JamHoo"]
 license = "MIT"
@@ -24,11 +24,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls", "system-proxy", "stream"] }
 futures-util = "0.3"
+getrandom = "0.3"
+tokio = { version = "1", features = ["io-util", "net", "sync", "time"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
 hex = "0.4"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+winreg = "0.56"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_IO", "Win32_UI_WindowsAndMessaging", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
 
 [profile.release]

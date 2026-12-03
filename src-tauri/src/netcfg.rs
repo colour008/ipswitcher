@@ -8,6 +8,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 #[cfg(target_os = "windows")]
+use crate::types::Ipv4DnsMode;
+#[cfg(target_os = "windows")]
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     FreeMibTable, GetIfEntry2, GetIfTable2, MIB_IF_ROW2, MIB_IF_TABLE2,
 };
@@ -114,7 +116,7 @@ pub struct AdapterSnapshots {
     refresh_due: Mutex<Option<Instant>>,
 }
 
-fn enumerate_adapters() -> Result<Vec<AdapterInfo>, String> {
+pub(crate) fn enumerate_adapters() -> Result<Vec<AdapterInfo>, String> {
     let mut cmd = Command::new("powershell");
     cmd.args(["-NoProfile", "-NonInteractive", "-Command", LIST_SCRIPT]);
     suppress_window(&mut cmd);
@@ -122,7 +124,49 @@ fn enumerate_adapters() -> Result<Vec<AdapterInfo>, String> {
     if !output.status.success() {
         return Err(format!("网卡信息读取失败：{}", decode_bytes(&output.stderr).trim()));
     }
-    serde_json::from_slice(&output.stdout).map_err(|e| format!("网卡信息解析失败：{e}"))
+    let adapters = serde_json::from_slice(&output.stdout).map_err(|e| format!("网卡信息解析失败：{e}"))?;
+    #[cfg(target_os = "windows")]
+    let adapters = with_ipv4_dns_modes(adapters);
+    Ok(adapters)
+}
+
+#[cfg(target_os = "windows")]
+fn with_ipv4_dns_modes(mut adapters: Vec<AdapterInfo>) -> Vec<AdapterInfo> {
+    use winreg::{enums::{HKEY_LOCAL_MACHINE, KEY_READ}, RegKey};
+
+    let Ok(interfaces) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(
+        r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces",
+        KEY_READ,
+    ) else {
+        return adapters;
+    };
+    for adapter in &mut adapters {
+        adapter.ipv4_dns_mode = read_ipv4_dns_mode(&interfaces, adapter);
+    }
+    adapters
+}
+
+#[cfg(target_os = "windows")]
+fn read_ipv4_dns_mode(interfaces: &winreg::RegKey, adapter: &AdapterInfo) -> Option<Ipv4DnsMode> {
+    use std::io::ErrorKind;
+    use winreg::enums::KEY_READ;
+
+    let guid = adapter.interface_guid.as_deref()?.trim().trim_matches(['{', '}']);
+    let key = interfaces.open_subkey_with_flags(format!("{{{guid}}}"), KEY_READ).ok()?;
+    match key.get_value::<String, _>("NameServer") {
+        Ok(servers) if !servers.trim().is_empty() => return Some(Ipv4DnsMode::Static),
+        Ok(_) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(_) => return None,
+    }
+
+    // A stored lease may predate the active configuration.
+    let from_dhcp = adapter.dhcp_enabled == Some(true)
+        && key.get_value::<String, _>("DhcpNameServer").ok().is_some_and(|servers| {
+            servers.split(|c: char| c.is_ascii_whitespace() || c == ',' || c == ';')
+                .any(|server| adapter.dns.iter().any(|active| active == server))
+        });
+    Some(if from_dhcp { Ipv4DnsMode::Dhcp } else { Ipv4DnsMode::Automatic })
 }
 
 fn refresh_adapter_snapshot(app: &AppHandle, force: bool, requested_at: Instant) -> Result<AdapterSnapshot, String> {

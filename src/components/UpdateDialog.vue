@@ -161,7 +161,7 @@ onUnmounted(cleanupProgress);
     :close-on-click-modal="false"
     :close-on-press-escape="phase !== 'downloading'"
     :show-close="phase !== 'downloading'"
-    @update:model-value="(v) => emit('update:visible', v)"
+    @update:model-value="(v: boolean) => emit('update:visible', v)"
     @close="close">
     <div v-if="phase === 'confirm'" class="update-body">
       <div class="update-title-row">

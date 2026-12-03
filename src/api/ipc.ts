@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
@@ -12,6 +12,11 @@ import type {
   ScanDoneResult,
   UpdateInfo,
   UpdateProgress,
+  DnsProbeTarget,
+  DnsProbeResult,
+  DnsTransport,
+  DnsCustomItem,
+  IspDnsInfo,
 } from "@/types";
 
 export const listAdapters = (force: boolean) =>
@@ -28,6 +33,25 @@ export const applyDhcp = (name: string, resetDns: boolean) =>
 
 export const applyDns = (name: string, dns1: string, dns2?: string | null) =>
   invoke<string>("apply_dns", { name, dns1, dns2 });
+
+/** 批量探测 DNS 服务器解析延迟 */
+export function probeDnsServers(
+  adapterName: string, ifIndex: number | null, transport: DnsTransport, targets: DnsProbeTarget[],
+  receive: (result: DnsProbeResult) => void,
+) {
+  const onResult = new Channel<DnsProbeResult>(receive);
+  return invoke<void>("probe_dns_servers", { adapterName, ifIndex, transport, targets, onResult });
+}
+
+/** 查询指定网卡对应的运营商 / DHCP 下发 DNS */
+export const getIspDns = (adapterName: string, ifIndex: number | null) =>
+  invoke<IspDnsInfo>("get_isp_dns", { adapterName, ifIndex });
+
+export const saveDnsProfiles = (profiles: DnsCustomItem[]) =>
+  invoke<void>("save_dns_profiles", { profiles });
+
+export const saveDnsPresets = (presets: DnsCustomItem[]) =>
+  invoke<void>("save_dns_presets", { presets });
 
 export const setAdapterEnabled = (name: string, enabled: boolean) =>
   invoke<string>("set_adapter_enabled", { name, enabled });

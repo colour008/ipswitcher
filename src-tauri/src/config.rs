@@ -104,18 +104,57 @@ pub fn config_path(app: &AppHandle) -> PathBuf {
     dir.join("config.json")
 }
 
-pub fn load_config(app: &AppHandle) -> AppConfig {
-    let path = config_path(app);
-    match fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str::<AppConfig>(&text).unwrap_or_default(),
-        Err(_) => AppConfig::default(),
+static CONFIG_WRITE_LOCK: Mutex<()> = Mutex::new(());
+
+fn read_config(path: &Path) -> Result<AppConfig, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(text.trim_start_matches('\u{feff}'))
+            .map_err(|e| format!("配置格式无效：{e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(AppConfig::default()),
+        Err(e) => Err(format!("配置读取失败：{e}")),
     }
 }
 
-pub fn save_config(app: &AppHandle, config: &AppConfig) -> Result<(), String> {
-    let path = config_path(app);
+fn write_config(path: &Path, config: &AppConfig) -> Result<(), String> {
     let text = serde_json::to_string_pretty(config).map_err(|e| e.to_string())?;
-    fs::write(&path, text).map_err(|e| format!("配置写入失败：{e}"))
+    let temporary = path.with_extension("json.tmp");
+    let result = fs::write(&temporary, text).and_then(|()| fs::rename(&temporary, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result.map_err(|e| format!("配置写入失败：{e}"))
+}
+
+pub fn load_config(app: &AppHandle) -> AppConfig {
+    read_config(&config_path(app)).unwrap_or_default()
+}
+
+fn update_config_file(path: &Path, update: impl FnOnce(&mut AppConfig)) -> Result<(), String> {
+    let _guard = CONFIG_WRITE_LOCK.lock().map_err(|_| "配置文件不可用".to_string())?;
+    let mut config = read_config(path)?;
+    update(&mut config);
+    write_config(path, &config)
+}
+
+pub fn save_config(app: &AppHandle, config: &AppConfig) -> Result<(), String> {
+    save_config_snapshot(&config_path(app), config)
+}
+
+fn save_config_snapshot(path: &Path, config: &AppConfig) -> Result<(), String> {
+    update_config_file(path, |current| {
+        // 常用 DNS 独立保存，通用设置和挂件写入时保留最新的 DNS 清单。
+        let mut snapshot = config.clone();
+        snapshot.dns_presets = current.dns_presets.take();
+        snapshot.custom_dns_profiles = std::mem::take(&mut current.custom_dns_profiles);
+        *current = snapshot;
+    })
+}
+
+pub fn update_dns_config(
+    app: &AppHandle,
+    update: impl FnOnce(&mut AppConfig),
+) -> Result<(), String> {
+    update_config_file(&config_path(app), update)
 }
 
 static HOST_HISTORY_LOCK: Mutex<()> = Mutex::new(());
@@ -163,4 +202,54 @@ pub fn update_host_history(
     let mut history = load_host_history(app)?;
     update(&mut history);
     write_host_history(app, &history)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{read_config, save_config_snapshot, update_config_file};
+    use crate::types::DnsCustomProfile;
+    use serde_json::json;
+    use std::time::SystemTime;
+
+    #[test]
+    fn config_writes_preserve_dns_overrides_and_custom_entries() -> Result<(), String> {
+        let stamp = SystemTime::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "ipswitcher-dns-config-{}-{stamp}.json",
+            std::process::id()
+        ));
+        let result = (|| {
+            std::fs::write(&path, r#"{"theme":"dark"}"#).map_err(|e| e.to_string())?;
+            let mut old_config = read_config(&path)?;
+            assert!(old_config.dns_presets.is_none());
+            let custom: DnsCustomProfile = serde_json::from_value(json!({
+                "id": "personal",
+                "region": "domestic",
+                "vendor": "个人",
+                "name": "家庭 DNS",
+                "primary": "192.0.2.53"
+            }))
+            .unwrap();
+            update_config_file(&path, |config| {
+                config.dns_presets = Some(json!([]));
+                config.custom_dns_profiles.push(custom);
+            })?;
+            old_config.theme = Some("light".into());
+            save_config_snapshot(&path, &old_config)?;
+            let saved = read_config(&path)?;
+            assert_eq!(saved.dns_presets, Some(json!([])));
+            assert_eq!(saved.custom_dns_profiles[0].id, "personal");
+            assert_eq!(saved.theme.as_deref(), Some("light"));
+
+            let invalid_presets = json!([{"primary": 42}]);
+            update_config_file(&path, |config| {
+                config.dns_presets = Some(invalid_presets.clone());
+            })?;
+            save_config_snapshot(&path, &old_config)?;
+            assert_eq!(read_config(&path)?.dns_presets, Some(invalid_presets));
+            Ok(())
+        })();
+        let _ = std::fs::remove_file(&path);
+        result
+    }
 }
