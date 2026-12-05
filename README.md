@@ -1,6 +1,6 @@
 # IPSwitcher 网卡 IP 快速切换工具
 
-基于 **Tauri v2 + Vue 3 + TypeScript + Vite + Element Plus** 的 Windows 桌面工具，支持网卡 IP/DNS 快速切换、多网卡批量管理、配置库保存与新建、主机扫描、实时流量监控（含速率趋势曲线）、常用网络诊断，并支持应用内检查版本更新。
+基于 **Tauri v2 + Vue 3 + TypeScript + Vite + Element Plus** 的 Windows 桌面工具，支持网卡 IP/DNS 快速切换、单网卡多 IP / 多网关与接口跃点管理、多网卡批量管理、配置库保存与新建、主机扫描、常用 DNS 测速对比、实时流量监控（含速率趋势曲线）、常用网络诊断，并支持应用内检查版本更新。
 
 ## 界面预览
 
@@ -10,6 +10,10 @@
 | --- | --- |
 | <img src="./screenshots/main-window.png" width="440" alt="主窗口 IP 配置（浅色）" /> | <img src="./screenshots/main-window-dark.png" width="440" alt="主窗口 IP 配置（深色）" /> |
 
+**高级 IP 设置**
+
+<img src="./screenshots/advanced-ip.png" width="560" alt="高级 IP 设置：多 IP / 多网关 / 接口跃点" />
+
 **主机扫描**
 
 <img src="./screenshots/network-scan.png" width="900" alt="网段主机扫描" />
@@ -17,6 +21,10 @@
 **网络诊断**
 
 <img src="./screenshots/diagnostics.png" width="900" alt="网络诊断" />
+
+**常用 DNS**
+
+<img src="./screenshots/common-dns.png" width="900" alt="常用 DNS 测速对比" />
 
 **桌面挂件**
 
@@ -103,17 +111,13 @@ npm run app:build
 
 - 配置备份与导入导出（JSON）
 
-**核心能力**
-
-- 单网卡多 IP + 多 DNS
-
 **运维工具**
 
 - DHCP 服务器枚举
-- 网络连通性自检（网关 / 外网 / DNS）
+- 网络连通性自检（网关 / 外网 / DNS 一键探测）
 - IP 占用 / 冲突检测
-- 网卡维护操作（重置适配器、刷新 ARP、清空 DNS 缓存）
-- 托盘菜单快捷切换
+- 网卡维护操作（重置适配器、刷新 ARP）
+- 托盘菜单快捷切换网卡方案
 - 扫描结果导出（复制 / CSV）
 - 配置快照与一键还原
 
