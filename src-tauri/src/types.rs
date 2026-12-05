@@ -32,6 +32,37 @@ pub struct AdapterInfo {
     /// IPv6 DNS 服务器列表
     #[serde(default)]
     pub ipv6_dns: Vec<String>,
+    /// 单网卡高级 IPv4 配置：多地址、多网关与跃点数（只读快照，供高级设置面板展示）
+    #[serde(default)]
+    pub advanced_ipv4: Option<AdvancedIpv4Config>,
+}
+
+/// 单个 IPv4 静态地址（地址 + 子网掩码）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct Ipv4Entry {
+    pub ip: String,
+    pub mask: String,
+}
+
+/// 默认网关条目（网关地址 + 网关路由跃点数）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct GatewayEntry {
+    pub gateway: String,
+    /// None 表示沿用接口跃点。
+    pub metric: Option<u32>,
+}
+
+/// 单网卡高级 IPv4 配置快照
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct AdvancedIpv4Config {
+    /// 全部静态 IPv4 地址及掩码（与系统高级 TCP/IP 设置一致）
+    pub addresses: Vec<Ipv4Entry>,
+    /// 默认网关列表及对应网关跃点数
+    pub gateways: Vec<GatewayEntry>,
+    /// 是否启用自动跃点；None 表示读取不到
+    pub auto_metric: Option<bool>,
+    /// 手动接口跃点数；自动跃点时通常为系统计算值
+    pub interface_metric: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -54,6 +85,18 @@ pub struct IpProfile {
     pub gateway: Option<String>,
     pub dns1: Option<String>,
     pub dns2: Option<String>,
+    /// 主地址之外的附加 IPv4 地址及掩码（旧配置缺省时为空）
+    #[serde(default)]
+    pub extra_ips: Vec<Ipv4Entry>,
+    /// 主网关之外的附加默认网关及跃点数（旧配置缺省时为空）
+    #[serde(default)]
+    pub extra_gateways: Vec<GatewayEntry>,
+    /// 是否自动跃点；None 表示不记录跃点偏好
+    #[serde(default)]
+    pub auto_metric: Option<bool>,
+    /// 手动接口跃点数；自动跃点或未记录时为 None
+    #[serde(default)]
+    pub interface_metric: Option<u32>,
 }
 
 /// 本地持久化配置

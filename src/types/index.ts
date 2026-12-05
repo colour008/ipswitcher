@@ -17,6 +17,29 @@ export interface AdapterInfo {
   ipv6_prefix: string[];
   ipv6_gateway: string | null;
   ipv6_dns: string[];
+  /** 单网卡高级 IPv4 配置：多地址、多网关与跃点数（只读快照） */
+  advanced_ipv4?: AdvancedIpv4Config | null;
+}
+
+/** 单个 IPv4 静态地址（地址 + 子网掩码） */
+export interface Ipv4Entry {
+  ip: string;
+  mask: string;
+}
+
+/** 默认网关条目（网关地址 + 网关路由跃点数） */
+export interface GatewayEntry {
+  gateway: string;
+  /** null 表示沿用接口跃点 */
+  metric: number | null;
+}
+
+/** 单网卡高级 IPv4 配置快照 */
+export interface AdvancedIpv4Config {
+  addresses: Ipv4Entry[];
+  gateways: GatewayEntry[];
+  auto_metric: boolean | null;
+  interface_metric: number | null;
 }
 
 /** Network interface counters reported by Windows. */
@@ -41,6 +64,14 @@ export interface IpProfile {
   gateway?: string | null;
   dns1?: string | null;
   dns2?: string | null;
+  /** 主地址之外的附加 IPv4 地址及掩码 */
+  extra_ips?: Ipv4Entry[];
+  /** 主网关之外的附加默认网关及跃点数 */
+  extra_gateways?: GatewayEntry[];
+  /** 是否自动跃点；null/缺省表示不记录跃点偏好 */
+  auto_metric?: boolean | null;
+  /** 手动接口跃点数 */
+  interface_metric?: number | null;
 }
 
 /** 本地持久化配置 */
@@ -69,6 +100,8 @@ export interface AppConfig {
   dns_presets?: unknown;
   /** 启动管理员询问是否已选“暂不”（true 后不再自动弹窗，可在设置页手动启用） */
   admin_prompt_dismissed?: boolean | null;
+  /** 勾选后不再自动弹出更新提示，仅在设置齿轮保留红点；手动检查更新仍可打开弹窗 */
+  update_snoozed?: boolean | null;
   elevate_on_startup?: boolean | null;
 }
 
@@ -100,6 +133,10 @@ export interface StaticInput {
   gateway?: string | null;
   dns1?: string | null;
   dns2?: string | null;
+  extra_ips?: Ipv4Entry[];
+  extra_gateways?: GatewayEntry[];
+  auto_metric?: boolean | null;
+  interface_metric?: number | null;
 }
 
 export type PendingAction =
@@ -111,11 +148,22 @@ export type PendingAction =
       gateway?: string | null;
       dns1?: string | null;
       dns2?: string | null;
+      extra_ips?: Ipv4Entry[];
+      extra_gateways?: GatewayEntry[];
+      auto_metric?: boolean | null;
+      interface_metric?: number | null;
     }
   | { kind: "Dhcp"; names: string[]; reset_dns: boolean }
   | { kind: "Dns"; names: string[]; dns1: string; dns2?: string | null }
   | { kind: "Toggle"; names: string[]; enabled: boolean }
-  | { kind: "Rename"; name: string; new_name: string };
+  | { kind: "Rename"; name: string; new_name: string }
+  | { kind: "AddAddress"; name: string; ip: string; mask: string }
+  | { kind: "DeleteAddress"; name: string; ip: string }
+  | { kind: "EditAddress"; name: string; old_ip: string; new_ip: string; mask: string }
+  | { kind: "AddGateway"; name: string; if_index: number | null; gateway: string; metric: number | null }
+  | { kind: "EditGateway"; name: string; if_index: number | null; old_gateway: string; new_gateway: string; metric: number | null }
+  | { kind: "DeleteGateway"; name: string; if_index: number | null; gateway: string }
+  | { kind: "SetInterfaceMetric"; name: string; if_index: number | null; auto_metric: boolean; interface_metric: number | null };
 
 /** 检查更新结果（与 Rust 侧 UpdateInfo 对应） */
 export interface UpdateInfo {

@@ -1,11 +1,18 @@
 <script setup lang="ts">
-defineProps<{ text?: string }>();
+import type { ElTooltipProps } from 'element-plus';
+
+withDefaults(defineProps<{
+	text?: string;
+	placement?: ElTooltipProps['placement'];
+	showAfter?: number;
+}>(), { placement: 'top', showAfter: 350 });
 </script>
 
 <template>
-	<el-tooltip :content="text" :disabled="!text" effect="light" placement="top"
+	<el-tooltip :content="text" :disabled="!text && !$slots.content" effect="light" :placement="placement"
 		popper-class="compact-tooltip" :trigger="['hover', 'focus']" :trigger-keys="[]"
-		:show-arrow="false" :offset="6" :show-after="350" :hide-after="120">
+		:show-arrow="false" :offset="6" :show-after="showAfter" :hide-after="120">
+		<template v-if="$slots.content" #content><slot name="content" /></template>
 		<slot />
 	</el-tooltip>
 </template>

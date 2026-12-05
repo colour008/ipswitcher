@@ -1,6 +1,6 @@
 use crate::encoding::decode_bytes;
 use crate::process::suppress_window;
-use crate::types::AdapterInfo;
+use crate::types::{AdapterInfo, GatewayEntry, Ipv4Entry};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::process::Command;
@@ -63,6 +63,8 @@ $wmi = @(Get-CimInstance Win32_NetworkAdapterConfiguration)
 $v6addrs = @(Get-NetIPAddress -AddressFamily IPv6 -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceIndex -ne 0 })
 $v6routes = @(Get-NetRoute -AddressFamily IPv6 -DestinationPrefix '::/0' -ErrorAction SilentlyContinue)
 $v6dns = @(Get-DnsClientServerAddress -AddressFamily IPv6 -ErrorAction SilentlyContinue)
+$v4routes = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue)
+$v4ifaces = @(Get-NetIPInterface -AddressFamily IPv4 -ErrorAction SilentlyContinue)
 $result = foreach ($n in $nics) {
   $w = $wmi | Where-Object { $_.InterfaceIndex -eq $n.ifIndex } | Select-Object -First 1
   $gw = $null
@@ -81,6 +83,22 @@ $result = foreach ($n in $nics) {
   $v6dnsEntry = $v6dns | Where-Object { $_.InterfaceAlias -eq $n.Name } | Select-Object -First 1
   $ipv6dns = @(if ($v6dnsEntry) { $v6dnsEntry.ServerAddresses | Where-Object { $_ } })
 
+  $v4ip = @($w.IPAddress | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' })
+  $v4mask = @($w.IPSubnet | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' })
+  $addrs = @()
+  for ($ai = 0; $ai -lt $v4ip.Count; $ai++) {
+    $am = if ($ai -lt $v4mask.Count) { [string]$v4mask[$ai] } else { '' }
+    $addrs += [PSCustomObject]@{ ip = [string]$v4ip[$ai]; mask = $am }
+  }
+  $gwRoutes = @($v4routes | Where-Object { $_.InterfaceIndex -eq $n.ifIndex })
+  $gws = @()
+  foreach ($gr in $gwRoutes) {
+    $gws += [PSCustomObject]@{ gateway = [string]$gr.NextHop; metric = if ($gr.RouteMetric -gt 0) { [uint32]$gr.RouteMetric } else { $null } }
+  }
+  $v4iface = $v4ifaces | Where-Object { $_.InterfaceIndex -eq $n.ifIndex } | Select-Object -First 1
+  $autoMetric = if ($v4iface) { ($v4iface.AutomaticMetric.ToString() -eq 'Enabled') } else { $null }
+  $ifMetric = if ($v4iface -and $null -ne $v4iface.InterfaceMetric) { [uint32]$v4iface.InterfaceMetric } else { $null }
+
   [PSCustomObject]@{
     name = [string]$n.Name
     description = [string]$n.InterfaceDescription
@@ -98,10 +116,11 @@ $result = foreach ($n in $nics) {
     ipv6_prefix = $ipv6Prefix
     ipv6_gateway = $ipv6gateway
     ipv6_dns = $ipv6dns
+    advanced_ipv4 = [PSCustomObject]@{ addresses = $addrs; gateways = $gws; auto_metric = $autoMetric; interface_metric = $ifMetric }
   }
 }
 $result = @($result | Group-Object if_index | ForEach-Object { $_.Group[0] })
-ConvertTo-Json -InputObject @($result) -Depth 4 -Compress
+ConvertTo-Json -InputObject @($result) -Depth 5 -Compress
 "#;
 
 #[derive(Clone, Serialize)]
@@ -346,11 +365,38 @@ pub struct StaticInput {
     pub gateway: Option<String>,
     pub dns1: Option<String>,
     pub dns2: Option<String>,
+    /// 主地址之外的附加 IPv4 地址及掩码
+    #[serde(default)]
+    pub extra_ips: Vec<Ipv4Entry>,
+    /// 主网关之外的附加默认网关及跃点数
+    #[serde(default)]
+    pub extra_gateways: Vec<GatewayEntry>,
+    /// 是否自动跃点；None 表示不调整接口跃点
+    #[serde(default)]
+    pub auto_metric: Option<bool>,
+    /// 手动接口跃点数
+    #[serde(default)]
+    pub interface_metric: Option<u32>,
 }
 
 /// 应用静态 IP 配置（可同步配置 DNS）
 #[tauri::command]
 pub fn apply_static(input: StaticInput) -> Result<String, String> {
+    let ip = input.ip.trim();
+    let mask = input.mask.trim();
+    let mut addresses = std::collections::HashSet::from([ip]);
+    if !valid_ipv4(ip) || !valid_mask(mask) {
+        return Err("主 IPv4 地址或子网掩码无效".to_string());
+    }
+    for entry in &input.extra_ips {
+        let extra_ip = entry.ip.trim();
+        if !valid_ipv4(extra_ip) || !valid_mask(&entry.mask) {
+            return Err(format!("附加 IPv4 地址或子网掩码无效：{extra_ip}"));
+        }
+        if !addresses.insert(extra_ip) {
+            return Err(format!("IPv4 地址重复：{extra_ip}"));
+        }
+    }
     if !is_admin() {
         return Err("ELEVATION_REQUIRED".to_string());
     }
@@ -363,8 +409,8 @@ pub fn apply_static(input: StaticInput) -> Result<String, String> {
         "address",
         &name_arg,
         "static",
-        &input.ip,
-        &input.mask,
+        ip,
+        mask,
     ];
     if let Some(gw) = input.gateway.as_deref().filter(|g| !g.is_empty()) {
         addr_args.push(gw);
@@ -374,6 +420,14 @@ pub fn apply_static(input: StaticInput) -> Result<String, String> {
     if !ok {
         return Err(format!("IP 地址设置失败：{msg}"));
     }
+
+    apply_advanced_extras(
+        &input.name,
+        &input.extra_ips,
+        &input.extra_gateways,
+        input.auto_metric,
+        input.interface_metric,
+    )?;
 
     if let Some(dns1) = input.dns1.as_deref().filter(|d| !d.is_empty()) {
         let dns_args = vec![
@@ -407,7 +461,83 @@ pub fn apply_static(input: StaticInput) -> Result<String, String> {
         }
     }
 
-    Ok(format!("已为「{}」应用静态 IP：{}", input.name, input.ip))
+    Ok(format!("已为「{}」应用静态 IP：{ip}", input.name))
+}
+
+/// 套用方案时补齐已校验的附加 IPv4、附加网关与接口跃点。
+fn apply_advanced_extras(
+    name: &str,
+    extra_ips: &[Ipv4Entry],
+    extra_gateways: &[GatewayEntry],
+    auto_metric: Option<bool>,
+    interface_metric: Option<u32>,
+) -> Result<(), String> {
+    let name_arg = format!("name={name}");
+
+    // 附加 IPv4 地址
+    for entry in extra_ips {
+        let ip = entry.ip.trim();
+        let mask = entry.mask.trim();
+        let (ok, msg) = netsh(&[
+            "interface",
+            "ipv4",
+            "add",
+            "address",
+            &name_arg,
+            &format!("address={ip}"),
+            &format!("mask={mask}"),
+        ])?;
+        if !ok {
+            return Err(format!("附加 IP 地址 {ip} 失败：{msg}"));
+        }
+    }
+
+    // 附加网关 + 接口跃点：合并到一段 PowerShell 脚本落地
+    let has_gw = !extra_gateways.is_empty();
+    let apply_metric = auto_metric.is_some() || interface_metric.is_some();
+    if has_gw || apply_metric {
+        let gw_json = serde_json::to_string(extra_gateways).unwrap_or_default();
+        let auto_flag = match auto_metric {
+            Some(b) => b,
+            None => interface_metric.is_none(),
+        };
+        let auto = if apply_metric {
+            if auto_flag { "true" } else { "false" }
+        } else {
+            ""
+        };
+        let if_metric = interface_metric.map(|m| m.to_string()).unwrap_or_default();
+        let script = r#"$ErrorActionPreference = 'Stop'
+$idx = (Get-NetAdapter -Name $env:IPS_NAME -ErrorAction Stop).ifIndex
+$gws = @($env:IPS_GWS | ConvertFrom-Json)
+foreach ($g in $gws) {
+  $nh = [string]$g.gateway
+  if ([string]::IsNullOrWhiteSpace($nh)) { continue }
+  $exists = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $idx -NextHop $nh -ErrorAction SilentlyContinue
+  if (-not $exists) {
+    $route = @{ DestinationPrefix='0.0.0.0/0'; InterfaceIndex=$idx; NextHop=$nh; AddressFamily='IPv4' }
+    if ($null -ne $g.metric -and "$($g.metric)" -ne '') { $route['RouteMetric']=[uint16]$g.metric }
+    New-NetRoute @route | Out-Null
+  }
+}
+if ($env:IPS_AUTO -eq 'true') {
+  Set-NetIPInterface -InterfaceIndex $idx -AddressFamily IPv4 -AutomaticMetric Enabled -ErrorAction Stop
+} elseif ($env:IPS_AUTO -eq 'false') {
+  Set-NetIPInterface -InterfaceIndex $idx -AddressFamily IPv4 -AutomaticMetric Disabled -InterfaceMetric ([uint32]$env:IPS_IF_METRIC) -ErrorAction Stop
+}
+"#;
+        let envs = &[
+            ("IPS_NAME", name),
+            ("IPS_GWS", gw_json.as_str()),
+            ("IPS_AUTO", auto),
+            ("IPS_IF_METRIC", if_metric.as_str()),
+        ];
+        let (ok, msg) = run_powershell_script(script, envs)?;
+        if !ok {
+            return Err(format!("附加网关/跃点设置失败：{msg}"));
+        }
+    }
+    Ok(())
 }
 
 /// 切换为 DHCP 自动获取；reset_dns 同时将 DNS 恢复为自动获取
@@ -483,6 +613,384 @@ pub fn apply_dns(name: String, dns1: String, dns2: Option<String>) -> Result<Str
         }
     }
     Ok(format!("已为「{name}」更新 DNS 服务器"))
+}
+
+/// 追加一个静态 IPv4 地址（不改动现有地址与网关）
+#[tauri::command]
+pub fn add_ipv4_address(name: String, ip: String, mask: String) -> Result<String, String> {
+    if !is_admin() {
+        return Err("ELEVATION_REQUIRED".to_string());
+    }
+    let name = name.trim().to_string();
+    let ip = ip.trim().to_string();
+    let mask = mask.trim().to_string();
+    if name.is_empty() {
+        return Err("网卡名称不能为空".to_string());
+    }
+    if !valid_ipv4(&ip) {
+        return Err("请填写合法的 IP 地址".to_string());
+    }
+    if !valid_mask(&mask) {
+        return Err("请填写合法的子网掩码".to_string());
+    }
+    let name_arg = format!("name={name}");
+    let (ok, msg) = netsh(&[
+        "interface",
+        "ipv4",
+        "add",
+        "address",
+        &name_arg,
+        &format!("address={ip}"),
+        &format!("mask={mask}"),
+    ])?;
+    if !ok {
+        return Err(format!("添加 IP 地址失败：{msg}"));
+    }
+    Ok(format!("已添加 IP 地址 {ip}"))
+}
+
+/// 删除指定的静态 IPv4 地址
+#[tauri::command]
+pub fn delete_ipv4_address(name: String, ip: String) -> Result<String, String> {
+    if !is_admin() {
+        return Err("ELEVATION_REQUIRED".to_string());
+    }
+    let name = name.trim().to_string();
+    let ip = ip.trim().to_string();
+    if name.is_empty() {
+        return Err("网卡名称不能为空".to_string());
+    }
+    if !valid_ipv4(&ip) {
+        return Err("请填写合法的 IP 地址".to_string());
+    }
+    let name_arg = format!("name={name}");
+    let (ok, msg) = netsh(&[
+        "interface",
+        "ipv4",
+        "delete",
+        "address",
+        &name_arg,
+        &format!("address={ip}"),
+    ])?;
+    if !ok {
+        return Err(format!("删除 IP 地址失败：{msg}"));
+    }
+    Ok(format!("已删除 IP 地址 {ip}"))
+}
+
+/// 编辑单个静态 IPv4 地址：先加新地址再删旧地址，降低中途断连风险；
+/// 新旧 IP 相同仅改掩码时，改为先删后加以避免同 IP 追加冲突。
+#[tauri::command]
+pub fn edit_ipv4_address(
+    name: String,
+    old_ip: String,
+    new_ip: String,
+    mask: String,
+) -> Result<String, String> {
+    if !is_admin() {
+        return Err("ELEVATION_REQUIRED".to_string());
+    }
+    let name = name.trim().to_string();
+    let old_ip = old_ip.trim().to_string();
+    let new_ip = new_ip.trim().to_string();
+    let mask = mask.trim().to_string();
+    if name.is_empty() {
+        return Err("网卡名称不能为空".to_string());
+    }
+    if !valid_ipv4(&old_ip) || !valid_ipv4(&new_ip) {
+        return Err("请填写合法的 IP 地址".to_string());
+    }
+    if !valid_mask(&mask) {
+        return Err("请填写合法的子网掩码".to_string());
+    }
+    let name_arg = format!("name={name}");
+
+    if new_ip == old_ip {
+        let (del_ok, del_msg) = netsh(&[
+            "interface", "ipv4", "delete", "address",
+            &name_arg, &format!("address={old_ip}"),
+        ])?;
+        if !del_ok {
+            return Err(format!("修改 IP 地址失败：{del_msg}"));
+        }
+        let (add_ok, add_msg) = netsh(&[
+            "interface", "ipv4", "add", "address",
+            &name_arg, &format!("address={new_ip}"), &format!("mask={mask}"),
+        ])?;
+        if !add_ok {
+            return Err(format!("修改 IP 地址失败：{add_msg}"));
+        }
+    } else {
+        let (add_ok, add_msg) = netsh(&[
+            "interface", "ipv4", "add", "address",
+            &name_arg, &format!("address={new_ip}"), &format!("mask={mask}"),
+        ])?;
+        if !add_ok {
+            return Err(format!("修改 IP 地址失败：{add_msg}"));
+        }
+        let (del_ok, del_msg) = netsh(&[
+            "interface", "ipv4", "delete", "address",
+            &name_arg, &format!("address={old_ip}"),
+        ])?;
+        if !del_ok {
+            return Err(format!("修改 IP 地址失败：{del_msg}（新地址 {new_ip} 已保留）"));
+        }
+    }
+    Ok(format!("已将 {old_ip} 修改为 {new_ip}"))
+}
+
+/// 执行 PowerShell 脚本，返回 (成功, 合并输出)。
+/// 通过环境变量传参，避免命令行注入与中文转义问题；拒绝访问时回传 ELEVATION_REQUIRED。
+fn run_powershell_script(script: &str, envs: &[(&str, &str)]) -> Result<(bool, String), String> {
+    let mut cmd = Command::new("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    for (k, v) in envs {
+        cmd.env(*k, v);
+    }
+    suppress_window(&mut cmd);
+    let output = cmd.output().map_err(|e| format!("命令执行失败：{e}"))?;
+    let stdout = decode_bytes(&output.stdout).trim().to_string();
+    let stderr = decode_bytes(&output.stderr).trim().to_string();
+    let combined = if stdout.is_empty() { stderr } else { stdout };
+    let denied = combined.contains("拒绝访问")
+        || combined.contains("Access is denied")
+        || combined.contains("需要提升")
+        || combined.contains("elevation");
+    if denied && !output.status.success() {
+        return Err("ELEVATION_REQUIRED".to_string());
+    }
+    Ok((output.status.success(), combined))
+}
+
+/// 解析网卡接口索引：优先使用传入的 ifIndex，缺失时按网卡别名查询。
+const RESOLVE_INDEX_SNIPPET: &str = r#"$idx = $env:IPS_IF_INDEX
+if ([string]::IsNullOrWhiteSpace($idx)) {
+  $idx = (Get-NetAdapter -Name $env:IPS_NAME -ErrorAction Stop).ifIndex
+}
+$idx = [uint32]$idx"#;
+
+fn gateway_route_metric(metric: Option<u32>) -> Result<u32, String> {
+    match metric {
+        // 路由跃点是接口跃点的附加值，自动模式沿用接口跃点。
+        None => Ok(0),
+        Some(value @ 1..=9999) => Ok(value),
+        Some(_) => Err("网关跃点数需在 1 ~ 9999 之间".to_string()),
+    }
+}
+
+/// 添加默认网关（默认路由 0.0.0.0/0），可指定网关路由跃点数。
+#[tauri::command]
+pub fn add_gateway(
+    name: String,
+    if_index: Option<u32>,
+    gateway: String,
+    metric: Option<u32>,
+) -> Result<String, String> {
+    if !is_admin() {
+        return Err("ELEVATION_REQUIRED".to_string());
+    }
+    let name = name.trim().to_string();
+    let gateway = gateway.trim().to_string();
+    if name.is_empty() {
+        return Err("网卡名称不能为空".to_string());
+    }
+    if !valid_ipv4(&gateway) {
+        return Err("请填写合法的网关地址".to_string());
+    }
+    let metric_env = gateway_route_metric(metric)?.to_string();
+    let idx_env = if_index.map(|i| i.to_string()).unwrap_or_default();
+    let script = format!(
+        r#"$ErrorActionPreference = 'Stop'
+{}
+$route = @{{
+  DestinationPrefix = '0.0.0.0/0'
+  InterfaceIndex = $idx
+  NextHop = $env:IPS_GATEWAY
+  AddressFamily = 'IPv4'
+  RouteMetric = [uint16]$env:IPS_METRIC
+}}
+New-NetRoute @route | Out-Null
+"#,
+        RESOLVE_INDEX_SNIPPET
+    );
+    let envs = &[
+        ("IPS_NAME", name.as_str()),
+        ("IPS_IF_INDEX", idx_env.as_str()),
+        ("IPS_GATEWAY", gateway.as_str()),
+        ("IPS_METRIC", metric_env.as_str()),
+    ];
+    let (ok, msg) = run_powershell_script(&script, envs)?;
+    if !ok {
+        return Err(format!("添加默认网关失败：{msg}"));
+    }
+    Ok(format!("已添加默认网关 {gateway}"))
+}
+
+/// 编辑指定网卡的默认路由，变更下一跳时先创建替代路由。
+#[tauri::command]
+pub fn edit_gateway(
+    name: String,
+    if_index: Option<u32>,
+    old_gateway: String,
+    new_gateway: String,
+    metric: Option<u32>,
+) -> Result<String, String> {
+    if !is_admin() {
+        return Err("ELEVATION_REQUIRED".to_string());
+    }
+    let name = name.trim();
+    let old_gateway = old_gateway.trim();
+    let new_gateway = new_gateway.trim();
+    if name.is_empty() {
+        return Err("网卡名称不能为空".to_string());
+    }
+    if !valid_ipv4(old_gateway) || !valid_ipv4(new_gateway) {
+        return Err("请填写合法的网关地址".to_string());
+    }
+    let metric_env = gateway_route_metric(metric)?.to_string();
+    let idx_env = if_index.map(|i| i.to_string()).unwrap_or_default();
+    let script = format!(
+        r#"$ErrorActionPreference = 'Stop'
+{}
+$current = @{{
+  DestinationPrefix = '0.0.0.0/0'
+  InterfaceIndex = $idx
+  AddressFamily = 'IPv4'
+  NextHop = $env:IPS_OLD_GATEWAY
+}}
+$metric = [uint16]$env:IPS_METRIC
+if ($current.NextHop -eq $env:IPS_GATEWAY) {{
+  Set-NetRoute @current -RouteMetric $metric -Confirm:$false
+}} else {{
+  if (-not (Get-NetRoute @current -PolicyStore ActiveStore)) {{
+    throw 'The selected gateway no longer exists.'
+  }}
+  $replacement = $current.Clone()
+  $replacement['NextHop'] = $env:IPS_GATEWAY
+  New-NetRoute @replacement -RouteMetric $metric | Out-Null
+  try {{
+    Remove-NetRoute @current -Confirm:$false
+  }} catch {{
+    # 原路由仍然有效时回滚，避免两条默认路由意外并存。
+    if (Get-NetRoute @current -PolicyStore ActiveStore -ErrorAction SilentlyContinue) {{
+      Remove-NetRoute @replacement -Confirm:$false -ErrorAction SilentlyContinue
+    }}
+    throw
+  }}
+}}
+"#,
+        RESOLVE_INDEX_SNIPPET
+    );
+    let envs = &[
+        ("IPS_NAME", name),
+        ("IPS_IF_INDEX", idx_env.as_str()),
+        ("IPS_OLD_GATEWAY", old_gateway),
+        ("IPS_GATEWAY", new_gateway),
+        ("IPS_METRIC", metric_env.as_str()),
+    ];
+    let (ok, msg) = run_powershell_script(&script, envs)?;
+    if !ok {
+        return Err(format!("修改默认网关失败：{msg}"));
+    }
+    Ok(format!("已修改默认网关 {new_gateway}"))
+}
+
+/// 删除指定默认网关（默认路由）。
+#[tauri::command]
+pub fn delete_gateway(name: String, if_index: Option<u32>, gateway: String) -> Result<String, String> {
+    if !is_admin() {
+        return Err("ELEVATION_REQUIRED".to_string());
+    }
+    let name = name.trim().to_string();
+    let gateway = gateway.trim().to_string();
+    if name.is_empty() {
+        return Err("网卡名称不能为空".to_string());
+    }
+    if !valid_ipv4(&gateway) {
+        return Err("请填写合法的网关地址".to_string());
+    }
+    let idx_env = if_index.map(|i| i.to_string()).unwrap_or_default();
+    let script = format!(
+        r#"$ErrorActionPreference = 'Stop'
+{}
+Remove-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $idx -NextHop $env:IPS_GATEWAY -Confirm:$false -ErrorAction Stop
+"#,
+        RESOLVE_INDEX_SNIPPET
+    );
+    let envs = &[
+        ("IPS_NAME", name.as_str()),
+        ("IPS_IF_INDEX", idx_env.as_str()),
+        ("IPS_GATEWAY", gateway.as_str()),
+    ];
+    let (ok, msg) = run_powershell_script(&script, envs)?;
+    if !ok {
+        return Err(format!("删除默认网关失败：{msg}"));
+    }
+    Ok(format!("已删除默认网关 {gateway}"))
+}
+
+/// 设置接口跃点：自动跃点由系统计算；关闭自动跃点时手动指定接口跃点数。
+#[tauri::command]
+pub fn set_interface_metric(
+    name: String,
+    if_index: Option<u32>,
+    auto_metric: bool,
+    interface_metric: Option<u32>,
+) -> Result<String, String> {
+    if !is_admin() {
+        return Err("ELEVATION_REQUIRED".to_string());
+    }
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("网卡名称不能为空".to_string());
+    }
+    let metric = interface_metric.filter(|_| !auto_metric);
+    if let Some(m) = metric {
+        if !(1..=9999).contains(&m) {
+            return Err("接口跃点数需在 1 ~ 9999 之间".to_string());
+        }
+    }
+    let script = format!(
+        r#"$ErrorActionPreference = 'Stop'
+{}
+if ($env:IPS_AUTO -eq 'true') {{
+  Set-NetIPInterface -InterfaceIndex $idx -AddressFamily IPv4 -AutomaticMetric Enabled -ErrorAction Stop
+}} else {{
+  Set-NetIPInterface -InterfaceIndex $idx -AddressFamily IPv4 -AutomaticMetric Disabled -InterfaceMetric ([uint32]$env:IPS_IF_METRIC) -ErrorAction Stop
+}}
+"#,
+        RESOLVE_INDEX_SNIPPET
+    );
+    let idx_env = if_index.map(|i| i.to_string()).unwrap_or_default();
+    let metric_env = metric.map(|m| m.to_string()).unwrap_or_default();
+    let envs = &[
+        ("IPS_NAME", name.as_str()),
+        ("IPS_IF_INDEX", idx_env.as_str()),
+        ("IPS_AUTO", if auto_metric { "true" } else { "false" }),
+        ("IPS_IF_METRIC", metric_env.as_str()),
+    ];
+    let (ok, msg) = run_powershell_script(&script, envs)?;
+    if !ok {
+        return Err(format!("接口跃点设置失败：{msg}"));
+    }
+    Ok(if auto_metric {
+        "已切换为自动跃点".to_string()
+    } else {
+        format!("接口跃点数已设置为 {}", metric.unwrap_or(0))
+    })
+}
+
+/// 校验点分十进制 IPv4 地址合法
+fn valid_ipv4(value: &str) -> bool {
+    value.trim().parse::<std::net::Ipv4Addr>().is_ok()
+}
+
+/// 校验点分十进制掩码的 1 位从高位连续排列。
+fn valid_mask(value: &str) -> bool {
+    value.trim().parse::<std::net::Ipv4Addr>().is_ok_and(|mask| {
+        let host_bits = !u32::from(mask);
+        host_bits & host_bits.wrapping_add(1) == 0
+    })
 }
 
 /// 启用 / 禁用指定网卡（netsh interface set interface admin=enabled|disabled）

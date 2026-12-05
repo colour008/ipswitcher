@@ -39,6 +39,7 @@ import TrafficMonitor from '@/components/TrafficMonitor.vue';
 import AdapterDetail from '@/components/AdapterDetail.vue';
 import wechatDonationQr from '@/assets/donation/wechat-qr.png';
 import alipayDonationQr from '@/assets/donation/alipay-qr.png';
+import catAnimation from '@/assets/cat-animation.svg';
 
 import {
 	Setting,
@@ -577,7 +578,8 @@ async function silentCheckUpdate() {
 		updateAvailable.value = info.hasUpdate && !!info.assetUrl;
 		if (updateAvailable.value) {
 			updateInfo.value = info;
-			updateVisible.value = true;
+			// 已选择“不再提示”时不自动弹窗，仅保留设置齿轮红点；手动检查仍可打开
+			if (!appConfig.value.update_snoozed) updateVisible.value = true;
 		}
 	} catch {
 		// 静默忽略
@@ -614,6 +616,12 @@ async function manualCheckUpdate() {
 function openUpdateDialog() {
 	updateVisible.value = true;
 }
+
+/// 记录“不再自动提示更新”偏好并持久化；取消勾选后恢复启动自动弹窗
+function onUpdateSnoozed(snoozed: boolean) {
+	appConfig.value.update_snoozed = snoozed;
+	void saveConfig(appConfig.value);
+}
 </script>
 
 <template>
@@ -642,16 +650,57 @@ function openUpdateDialog() {
 						<span class="brand-separator" aria-hidden="true">·</span>
 						<span class="muted">网卡 IP 快速切换工具</span>
 						<span class="brand-version">v{{ appVersion }}</span>
+						<el-tag
+							class="header-admin-tag"
+							:type="admin ? 'success' : 'warning'"
+							size="small">
+							{{ admin ? '管理员权限' : '标准权限' }}
+						</el-tag>
 					</div>
 				</div>
 			</div>
 			<div class="header-right">
-				<el-tag
-					class="header-admin-tag"
-					:type="admin ? 'success' : 'warning'"
-					size="small">
-					{{ admin ? '管理员权限' : '标准权限' }}
-				</el-tag>
+				<el-tooltip
+					:visible="supportPopoverVisible"
+					placement="bottom-end"
+					:show-after="120"
+					:hide-after="120"
+					:enterable="true"
+					:show-arrow="false"
+					:teleported="true"
+					popper-class="support-donation-popover"
+					@update:visible="onSupportVisibilityChange">
+					<template #content>
+						<div class="support-donation-content" role="dialog" aria-label="支持作者">
+							<div class="support-donation-heading">
+								<div>
+									<strong>☕ 请作者喝杯咖啡</strong>
+									<span>感谢支持 IPSwitcher 的开发与维护</span>
+								</div>
+								<button type="button" aria-label="关闭收款码" @click.stop="closeSupportPopover">×</button>
+							</div>
+							<div class="support-donation-options">
+								<div class="support-donation-option">
+									<img :src="wechatDonationQr" alt="微信收款码" />
+									<strong>微信</strong>
+								</div>
+								<div class="support-donation-option">
+									<img :src="alipayDonationQr" alt="支付宝收款码" />
+									<strong>支付宝</strong>
+								</div>
+							</div>
+						</div>
+					</template>
+					<el-button
+						class="titlebar-action-button settings-support-trigger support-cat-trigger"
+						text
+						aria-haspopup="dialog"
+						:aria-expanded="supportPopoverVisible"
+						aria-label="支持作者"
+						@click.stop="toggleSupportPopover">
+						<img class="support-cat-icon" :src="catAnimation" alt="支持作者" aria-hidden="true" />
+					</el-button>
+				</el-tooltip>
 				<el-tooltip
 					:content="theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'"
 					placement="bottom"
@@ -753,44 +802,6 @@ function openUpdateDialog() {
 					<div class="settings-header-copy">
 						<div class="settings-title">软件设置</div>
 					</div>
-					<el-tooltip
-						:visible="supportPopoverVisible"
-						placement="bottom-end"
-						:show-after="120"
-						:hide-after="120"
-						:enterable="true"
-						:show-arrow="false"
-						:teleported="true"
-						popper-class="support-donation-popover"
-						@update:visible="onSupportVisibilityChange">
-						<template #content>
-							<div class="support-donation-content" role="dialog" aria-label="支持作者">
-								<div class="support-donation-heading">
-									<div>
-										<strong>☕ 请作者喝杯咖啡</strong>
-										<span>感谢支持 IPSwitcher 的开发与维护</span>
-									</div>
-									<button type="button" aria-label="关闭收款码" @click.stop="closeSupportPopover">×</button>
-								</div>
-								<div class="support-donation-options">
-									<div class="support-donation-option">
-										<img :src="wechatDonationQr" alt="微信收款码" />
-										<strong>微信</strong>
-									</div>
-									<div class="support-donation-option">
-										<img :src="alipayDonationQr" alt="支付宝收款码" />
-										<strong>支付宝</strong>
-									</div>
-								</div>
-							</div>
-						</template>
-						<el-button
-							class="settings-support-trigger"
-							text
-							aria-haspopup="dialog"
-							:aria-expanded="supportPopoverVisible"
-							@click.stop="toggleSupportPopover">🔋 支持作者</el-button>
-					</el-tooltip>
 					<el-button
 						class="settings-close"
 						:icon="Close"
@@ -903,7 +914,13 @@ function openUpdateDialog() {
 			</template>
 		</el-dialog>
 
-		<UpdateDialog v-if="updateVisible" v-model:visible="updateVisible" :info="updateInfo" />
+		<UpdateDialog
+			v-if="updateVisible"
+			v-model:visible="updateVisible"
+			:info="updateInfo"
+			:snoozed="!!appConfig.update_snoozed"
+			@update:snoozed="onUpdateSnoozed"
+		/>
 	</div>
 	</el-config-provider>
 </template>
@@ -975,8 +992,8 @@ function openUpdateDialog() {
 	border: none;
 	background: var(--update-accent);
 	box-shadow: 0 0 0 1px var(--panel-border);
-	top: 15px;
-	right: 15px;
+	top: 13px;
+	right: 13px;
 	transform: translate(50%, -50%);
 }
 .header-right {
@@ -989,12 +1006,12 @@ function openUpdateDialog() {
 .header-right :deep(*) {
 	-webkit-app-region: no-drag;
 }
-.header-right :deep(.header-admin-tag.el-tag) {
-	height: 22px;
+.brand-sub-row :deep(.header-admin-tag.el-tag) {
+	height: 20px;
 	padding: 0 6px;
 	border-radius: 6px;
-	font-size: 11px;
-	line-height: 20px;
+	font-size: 10px;
+	line-height: 18px;
 }
 .header-right :deep(.titlebar-action-button.el-button) {
 	width: 40px;
@@ -1012,6 +1029,18 @@ function openUpdateDialog() {
 	border: 0 !important;
 	background: color-mix(in srgb, var(--text-primary) 9%, transparent) !important;
 	color: var(--text-primary);
+}
+.header-right :deep(.support-cat-trigger.el-button) {
+	margin-right: 12px;
+}
+.header-right :deep(.support-cat-trigger.el-button:hover) {
+	background: transparent !important;
+}
+.support-cat-icon {
+	display: block;
+	height: 22px;
+	width: auto;
+	object-fit: contain;
 }
 .window-controls {
 	height: 100%;

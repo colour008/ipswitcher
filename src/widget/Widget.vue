@@ -18,6 +18,9 @@ import {
   Sunny,
   Moon,
 } from '@element-plus/icons-vue';
+import AddressRollValue from '@/components/AddressRollValue.vue';
+import CompactTooltip from '@/components/CompactTooltip.vue';
+import { useAddressRotation } from '@/composables/useAddressRotation';
 import {
   getCurrentWindow,
   LogicalSize,
@@ -44,6 +47,7 @@ import {
   setWidgetProfile,
 } from '@/api/ipc';
 import type {AppConfig, IpProfile, PendingAction} from '@/types';
+import { adapterIpv4Rows, readProfileAddresses } from '@/utils/ipv4Profile';
 import {
   adapters,
   applyAdapterSnapshot,
@@ -80,6 +84,7 @@ const SELECT_MENU_MAX_HEIGHT = 180;
 const pinned = ref<boolean>(false);
 /// 当前挂件有效主题：优先挂件独立偏好，缺省跟随主界面全局主题
 const theme = ref<'light' | 'dark'>('dark');
+const themeAction = computed(() => theme.value === 'dark' ? '切换到浅色' : '切换到深色');
 
 function applyWidgetTheme(t: 'light' | 'dark') {
   theme.value = t;
@@ -137,6 +142,10 @@ let selectGeom: { x: number; y: number; w: number; h: number } | null = null;
 const adapter = computed(
     () => adapters.value.find((a) => a.name === currentName.value) ?? null,
 );
+const adapterAddresses = computed(() => adapterIpv4Rows(adapter.value));
+const {
+  index: addressIndex, current: shownAddress, hovering: addressRotationHovered,
+} = useAddressRotation(adapterAddresses, () => currentName.value ?? '');
 
 /// 所有可用的固定 IP 方案
 const staticProfiles = computed<IpProfile[]>(() => {
@@ -163,22 +172,24 @@ const matchedStaticProfile = computed<IpProfile | null>(() => {
   const a = adapter.value;
   if (!a || a.dhcp_enabled || !staticProfiles.value.length) return null;
 
-  const curIp = normVal(a.ipv4[0]);
-  const curMask = normVal(a.subnet_mask[0]);
+  const current = new Map(adapterAddresses.value.map(({ ip, mask }) => [normVal(ip), normVal(mask)]));
   const curGw = normVal(a.gateway);
   const curDns1 = normVal(a.dns[0]);
   const curDns2 = normVal(a.dns[1]);
 
-  if (!curIp) return null;
+  if (!current.size) return null;
 
   let bestProfile: IpProfile | null = null;
   let bestScore = -1;
 
   for (const p of staticProfiles.value) {
-    const pIp = normVal(p.ip);
-    const pMask = normVal(p.mask);
-    if (pIp !== curIp) continue;
-    if (pMask && curMask && pMask !== curMask) continue;
+    const result = readProfileAddresses(p);
+    if (!result.ok) continue;
+    const { ip, mask, extra_ips } = result.addresses;
+    const expected = [{ ip, mask }, ...extra_ips];
+    if (expected.length !== current.size || expected.some(entry =>
+      !current.has(entry.ip) || (current.get(entry.ip) && current.get(entry.ip) !== entry.mask),
+    )) continue;
 
     let score = 10;
     const pGw = normVal(p.gateway);
@@ -215,11 +226,18 @@ const activeStaticProfile = computed<IpProfile | null>(() => {
   }
   return staticProfiles.value[0] ?? null;
 });
+const staticApplyHint = computed(() => !matchedStaticProfile.value && activeStaticProfile.value
+    ? `套用 ${activeStaticProfile.value.name}`
+    : '套用固定 IP');
 
 function formatProfileMeta(p: IpProfile): string {
-  const parts = [p.ip];
+  const result = readProfileAddresses(p);
+  if (!result.ok) return '地址或掩码待修正';
+  const parts = [result.addresses.ip];
   if (p.gateway) parts.push(`网关 ${p.gateway}`);
   else if (p.dns1) parts.push(`DNS ${p.dns1}`);
+  const extraIp = result.addresses.extra_ips.length;
+  if (extraIp > 0) parts.push(`+${extraIp} IP`);
   return parts.filter(Boolean).join(' · ');
 }
 
@@ -500,28 +518,9 @@ async function onOpacityChange(v: number) {
   }
 }
 
-async function handleApplyError(e: unknown, targetProfile?: IpProfile | null) {
+async function handleApplyError(e: unknown, action: PendingAction) {
   const msg = typeof e === 'string' ? e : String(e);
   if (msg === 'ELEVATION_REQUIRED') {
-    let action: PendingAction;
-    if (applying.value === 'dhcp') {
-      action = {
-        kind: 'Dhcp',
-        names: [adapter.value!.name],
-        reset_dns: true,
-      };
-    } else {
-      const p = targetProfile ?? activeStaticProfile.value!;
-      action = {
-        kind: 'Static',
-        names: [adapter.value!.name],
-        ip: p.ip!,
-        mask: p.mask!,
-        gateway: p.gateway ?? null,
-        dns1: p.dns1 ?? null,
-        dns2: p.dns2 ?? null,
-      };
-    }
     await elevateAction(action);
     ElMessage.info('已提交提权执行，请查看弹出的提示框');
     scheduleWidgetRefresh();
@@ -531,25 +530,27 @@ async function handleApplyError(e: unknown, targetProfile?: IpProfile | null) {
 }
 
 async function applyDhcpNow() {
-  if (!adapter.value) {
+  const name = adapter.value?.name;
+  if (!name) {
     ElMessage.warning('请先选择网卡');
     return;
   }
   profileMenuOpen.value = false;
   applying.value = 'dhcp';
   try {
-    await applyDhcp(adapter.value.name, true);
+    await applyDhcp(name, true);
     ElMessage.success('已切换为 DHCP 自动获取');
     scheduleWidgetRefresh();
   } catch (e) {
-    await handleApplyError(e);
+    await handleApplyError(e, { kind: 'Dhcp', names: [name], reset_dns: true });
   } finally {
     applying.value = null;
   }
 }
 
 async function applyStaticProfile(target: IpProfile | null, index?: number) {
-  if (!adapter.value) {
+  const name = adapter.value?.name;
+  if (!name) {
     ElMessage.warning('请先选择网卡');
     return;
   }
@@ -557,24 +558,32 @@ async function applyStaticProfile(target: IpProfile | null, index?: number) {
     showNoProfile.value = true;
     return;
   }
+  const result = readProfileAddresses(target);
+  if (!result.ok) {
+    ElMessage.warning(result.message);
+    return;
+  }
+  const gateway = target.gateway?.trim() || null;
+  const settings = {
+    ...result.addresses,
+    gateway,
+    dns1: target.dns1?.trim() || null,
+    dns2: target.dns2?.trim() || null,
+    extra_gateways: target.extra_gateways?.filter(entry => entry.gateway !== gateway),
+    auto_metric: target.auto_metric,
+    interface_metric: target.interface_metric,
+  };
   const key = profileKey(target, index);
   profileMenuOpen.value = false;
   applying.value = 'static';
   try {
-    await applyStatic({
-      name: adapter.value.name,
-      ip: target.ip!,
-      mask: target.mask!,
-      gateway: target.gateway ?? null,
-      dns1: target.dns1 ?? null,
-      dns2: target.dns2 ?? null,
-    });
+    await applyStatic({ name, ...settings });
     preferredProfileId.value = key;
     void setWidgetProfile(key);
     ElMessage.success(`已套用方案：${target.name}`);
     scheduleWidgetRefresh();
   } catch (e) {
-    await handleApplyError(e, target);
+    await handleApplyError(e, { kind: 'Static', names: [name], ...settings });
   } finally {
     applying.value = null;
   }
@@ -732,59 +741,39 @@ async function openMain() {
                 :style="{ left: `${opacity * 100}%` }">背景透明度</span>
           </div>
           <div class="info-actions">
-            <el-tooltip
-                :content="theme === 'dark' ? '切换到浅色' : '切换到深色'"
-                placement="top"
-                :offset="4"
-                popper-class="app-tip widget-control-tip">
-              <button class="icon-btn" @click="toggleWidgetTheme">
+            <CompactTooltip :text="themeAction" placement="bottom">
+              <button type="button" class="icon-btn" :aria-label="themeAction" @click="toggleWidgetTheme">
                 <el-icon>
                   <Sunny v-if="theme === 'dark'"/>
                   <Moon v-else/>
                 </el-icon>
               </button>
-            </el-tooltip>
-            <el-tooltip
-                :content="
-								pinned
-									? '已固定（在托盘菜单取消固定）'
-									: '固定挂件（鼠标穿透）'
-							"
-                placement="top"
-                :offset="4"
-                popper-class="app-tip widget-control-tip">
+            </CompactTooltip>
+            <CompactTooltip
+                :text="pinned ? '已固定，可在托盘菜单取消固定' : '固定挂件（鼠标穿透）'"
+                placement="bottom">
               <button
-                  class="icon-btn"
-                  :class="{ 'is-active': pinned }"
+                  type="button" class="icon-btn" aria-label="固定挂件"
+                  :class="{ 'is-active': pinned }" :aria-pressed="pinned"
                   @click="togglePin">
-                <el-icon
-                >
+                <el-icon>
                   <Lock v-if="pinned"/>
-                  <Unlock v-else
-                  />
+                  <Unlock v-else/>
                 </el-icon>
               </button>
-            </el-tooltip>
-            <el-tooltip
-                content="复制网络信息"
-                placement="top"
-                :offset="4"
-                popper-class="app-tip widget-control-tip">
-              <button class="icon-btn" @click="copyInfo">
+            </CompactTooltip>
+            <CompactTooltip text="复制网络信息" placement="bottom">
+              <button type="button" class="icon-btn" aria-label="复制网络信息" @click="copyInfo">
                 <el-icon>
                   <DocumentCopy/>
                 </el-icon>
               </button>
-            </el-tooltip>
-            <el-tooltip
-                content="打开主窗口"
-                placement="top"
-                :offset="4"
-                popper-class="app-tip widget-control-tip">
-              <button class="icon-btn" @click="openMain">
+            </CompactTooltip>
+            <CompactTooltip text="打开主窗口" placement="bottom">
+              <button type="button" class="icon-btn" aria-label="打开主窗口" @click="openMain">
                 ⤢
               </button>
-            </el-tooltip>
+            </CompactTooltip>
           </div>
         </div>
 
@@ -803,7 +792,6 @@ async function openMain() {
               type="warning"
               size="small"
               class="tag-static"
-              :title="matchedStaticProfile ? `当前方案：${matchedStaticProfile.name}` : undefined"
           >固定IP
           </el-tag
           >
@@ -841,16 +829,14 @@ async function openMain() {
         </div>
 
         <div v-if="adapter" class="detail-grid" :class="{ 'without-traffic': !trafficMonitorEnabled }">
-          <div class="info-list">
+          <div class="info-list" @mouseenter="addressRotationHovered = true" @mouseleave="addressRotationHovered = false">
             <div class="info-row">
-							<span class="info-label">IPv4</span
-              ><span>{{ adapter.ipv4.join('、') || '-' }}</span>
+              <span class="info-label">IPv4</span>
+              <AddressRollValue :value="shownAddress?.ip" :index="addressIndex"/>
             </div>
             <div class="info-row">
-							<span class="info-label">掩码</span
-              ><span>{{
-                adapter.subnet_mask.join('、') || '-'
-              }}</span>
+              <span class="info-label">掩码</span>
+              <AddressRollValue :value="shownAddress?.mask" :index="addressIndex"/>
             </div>
             <div class="info-row">
 							<span class="info-label">网关</span
@@ -884,13 +870,9 @@ async function openMain() {
         </div>
         <div class="info-row info-empty" v-if="!adapter">
           <span class="muted">未检测到可用网卡</span>
-          <el-tooltip
-              content="打开主窗口"
-              placement="top"
-              :offset="4"
-              popper-class="app-tip widget-control-tip">
-            <button class="icon-btn" @click="openMain">⤢</button>
-          </el-tooltip>
+          <CompactTooltip text="打开主窗口">
+            <button type="button" class="icon-btn" aria-label="打开主窗口" @click="openMain">⤢</button>
+          </CompactTooltip>
         </div>
         <div class="actions" role="group" aria-label="IP 获取方式">
           <el-button
@@ -911,44 +893,26 @@ async function openMain() {
 								'is-current': adapter && !adapter.dhcp_enabled,
 								'is-open': profileMenuOpen,
 							}">
-              <el-button
-                  size="small"
-                  class="static-main-btn"
-                  :class="{
-									'is-current': adapter && !adapter.dhcp_enabled,
-								}"
-                  :loading="applying === 'static'"
-                  :disabled="!adapter"
-                  :title="
-									activeStaticProfile
-										? `点击套用：${activeStaticProfile.name}（${activeStaticProfile.ip}）`
-										: '固定IP'
-								"
-                  @click="applyStaticNow">
-								<span class="static-btn-label">
-									{{
-                    matchedStaticProfile
-                        ? matchedStaticProfile.name
-                        : '固定IP'
-                  }}
-								</span>
-              </el-button>
-              <button
-                  type="button"
-                  class="static-dropdown-trigger"
-                  :class="{ 'is-open': profileMenuOpen }"
-                  :disabled="!adapter || applying === 'static'"
-                  :aria-expanded="profileMenuOpen"
-                  aria-haspopup="listbox"
-                  aria-label="选择固定IP方案"
-                  title="选择固定IP方案"
-                  @click.stop="toggleProfileMenu">
-                <el-icon class="static-dropdown-arrow"
-                >
-                  <ArrowUp
-                  />
-                </el-icon>
-              </button>
+              <CompactTooltip :text="profileMenuOpen ? undefined : staticApplyHint">
+                <el-button
+                    size="small" class="static-main-btn"
+                    :class="{ 'is-current': adapter && !adapter.dhcp_enabled }"
+                    :loading="applying === 'static'" :disabled="!adapter"
+                    @click="applyStaticNow">
+                  <span class="static-btn-label">{{ matchedStaticProfile?.name || '固定IP' }}</span>
+                </el-button>
+              </CompactTooltip>
+              <CompactTooltip :text="profileMenuOpen ? undefined : '选择固定 IP 方案'">
+                <button
+                    type="button" class="static-dropdown-trigger"
+                    :class="{ 'is-open': profileMenuOpen }"
+                    :disabled="!adapter || applying === 'static'"
+                    :aria-expanded="profileMenuOpen"
+                    aria-haspopup="listbox" aria-label="选择固定 IP 方案"
+                    @click.stop="toggleProfileMenu">
+                  <el-icon class="static-dropdown-arrow"><ArrowUp/></el-icon>
+                </button>
+              </CompactTooltip>
             </div>
 
             <el-button
@@ -993,7 +957,6 @@ async function openMain() {
 												profileKey(p, idx),
 									)
 								"
-                  :title="`${p.name}（${formatProfileMeta(p)}）`"
                   @click="applyStaticProfile(p, idx)">
 								<span class="profile-option-copy">
 									<strong>{{ p.name }}</strong>
@@ -1022,11 +985,6 @@ async function openMain() {
               :class="{ 'is-open': selectOpen }"
               :aria-expanded="selectOpen"
               aria-haspopup="listbox"
-              :title="
-							adapter
-								? `${adapter.name}（${adapter.description}）`
-								: '选择网卡'
-						"
               @click="toggleAdapterMenu">
 						<span class="adapter-current">{{
                 adapter
@@ -1054,7 +1012,6 @@ async function openMain() {
                 :class="{ 'is-selected': a.name === currentName }"
                 role="option"
                 :aria-selected="a.name === currentName"
-                :title="`${a.name}（${a.description}）`"
                 @click="chooseAdapter(a.name)">
 							<span class="adapter-option-copy"
               ><strong>{{ a.name }}</strong
@@ -1352,6 +1309,10 @@ html:not(.dark) .widget-root {
   color: var(--accent);
   background: var(--accent-soft);
 }
+.icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 
 .icon-btn.is-active {
   color: var(--accent);
@@ -1496,7 +1457,6 @@ html:not(.dark) .widget-root {
   font-size: 9px;
   letter-spacing: 0.01em;
 }
-
 .info-row > span:not(.info-label) {
   min-width: 0;
   overflow: hidden;

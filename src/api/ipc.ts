@@ -59,6 +59,39 @@ export const setAdapterEnabled = (name: string, enabled: boolean) =>
 export const renameAdapter = (name: string, newName: string) =>
   invoke<string>("rename_adapter", { name, newName });
 
+/** 追加一个静态 IPv4 地址 */
+export const addIpv4Address = (name: string, ip: string, mask: string) =>
+  invoke<string>("add_ipv4_address", { name, ip, mask });
+
+/** 删除指定的静态 IPv4 地址 */
+export const deleteIpv4Address = (name: string, ip: string) =>
+  invoke<string>("delete_ipv4_address", { name, ip });
+
+/** 编辑单个静态 IPv4 地址（先加新后删旧） */
+export const editIpv4Address = (name: string, oldIp: string, newIp: string, mask: string) =>
+  invoke<string>("edit_ipv4_address", { name, oldIp, newIp, mask });
+
+/** 添加默认网关（可指定网关路由跃点数） */
+export const addGateway = (name: string, ifIndex: number | null, gateway: string, metric: number | null) =>
+  invoke<string>("add_gateway", { name, ifIndex, gateway, metric });
+
+/** 修改默认网关或其路由跃点 */
+export const editGateway = (
+  name: string,
+  ifIndex: number | null,
+  oldGateway: string,
+  newGateway: string,
+  metric: number | null,
+) => invoke<string>("edit_gateway", { name, ifIndex, oldGateway, newGateway, metric });
+
+/** 删除指定默认网关 */
+export const deleteGateway = (name: string, ifIndex: number | null, gateway: string) =>
+  invoke<string>("delete_gateway", { name, ifIndex, gateway });
+
+/** 设置接口跃点：自动由系统计算，关闭自动后手动指定接口跃点数 */
+export const setInterfaceMetric = (name: string, ifIndex: number | null, autoMetric: boolean, interfaceMetric: number | null) =>
+  invoke<string>("set_interface_metric", { name, ifIndex, autoMetric, interfaceMetric });
+
 export const openNetworkConnections = () =>
   invoke<void>("open_network_connections");
 

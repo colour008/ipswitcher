@@ -1,5 +1,9 @@
 use crate::config::config_path;
-use crate::netcfg::{apply_dhcp, apply_dns, apply_static, rename_adapter, set_adapter_enabled, StaticInput};
+use crate::netcfg::{
+    add_gateway, add_ipv4_address, delete_gateway, delete_ipv4_address, edit_gateway, edit_ipv4_address,
+    apply_dhcp, apply_dns, apply_static, rename_adapter, set_adapter_enabled,
+    set_interface_metric, StaticInput,
+};
 use crate::process::suppress_window;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -16,6 +20,14 @@ pub enum PendingAction {
         gateway: Option<String>,
         dns1: Option<String>,
         dns2: Option<String>,
+        #[serde(default)]
+        extra_ips: Vec<crate::types::Ipv4Entry>,
+        #[serde(default)]
+        extra_gateways: Vec<crate::types::GatewayEntry>,
+        #[serde(default)]
+        auto_metric: Option<bool>,
+        #[serde(default)]
+        interface_metric: Option<u32>,
     },
     Dhcp {
         names: Vec<String>,
@@ -33,6 +45,45 @@ pub enum PendingAction {
     Rename {
         name: String,
         new_name: String,
+    },
+    AddAddress {
+        name: String,
+        ip: String,
+        mask: String,
+    },
+    DeleteAddress {
+        name: String,
+        ip: String,
+    },
+    EditAddress {
+        name: String,
+        old_ip: String,
+        new_ip: String,
+        mask: String,
+    },
+    AddGateway {
+        name: String,
+        if_index: Option<u32>,
+        gateway: String,
+        metric: Option<u32>,
+    },
+    EditGateway {
+        name: String,
+        if_index: Option<u32>,
+        old_gateway: String,
+        new_gateway: String,
+        metric: Option<u32>,
+    },
+    DeleteGateway {
+        name: String,
+        if_index: Option<u32>,
+        gateway: String,
+    },
+    SetInterfaceMetric {
+        name: String,
+        if_index: Option<u32>,
+        auto_metric: bool,
+        interface_metric: Option<u32>,
     },
 }
 
@@ -157,6 +208,10 @@ pub fn process_pending_action(app: &AppHandle) {
                 gateway,
                 dns1,
                 dns2,
+                extra_ips,
+                extra_gateways,
+                auto_metric,
+                interface_metric,
             } => {
                 for name in names {
                     let input = StaticInput {
@@ -166,6 +221,10 @@ pub fn process_pending_action(app: &AppHandle) {
                         gateway: gateway.clone(),
                         dns1: dns1.clone(),
                         dns2: dns2.clone(),
+                        extra_ips: extra_ips.clone(),
+                        extra_gateways: extra_gateways.clone(),
+                        auto_metric: *auto_metric,
+                        interface_metric: *interface_metric,
                     };
                     match apply_static(input) {
                         Ok(_) => success_count += 1,
@@ -212,6 +271,60 @@ pub fn process_pending_action(app: &AppHandle) {
                         };
                         failures.push(format!("{name}：{friendly}"));
                     }
+                }
+            }
+            PendingAction::AddAddress { name, ip, mask } => {
+                match add_ipv4_address(name.clone(), ip.clone(), mask.clone()) {
+                    Ok(_) => success_count += 1,
+                    Err(e) => failures.push(format!("{name}：{e}")),
+                }
+            }
+            PendingAction::DeleteAddress { name, ip } => {
+                match delete_ipv4_address(name.clone(), ip.clone()) {
+                    Ok(_) => success_count += 1,
+                    Err(e) => failures.push(format!("{name}：{e}")),
+                }
+            }
+            PendingAction::EditAddress { name, old_ip, new_ip, mask } => {
+                match edit_ipv4_address(name.clone(), old_ip.clone(), new_ip.clone(), mask.clone()) {
+                    Ok(_) => success_count += 1,
+                    Err(e) => failures.push(format!("{name}：{e}")),
+                }
+            }
+            PendingAction::AddGateway { name, if_index, gateway, metric } => {
+                match add_gateway(name.clone(), *if_index, gateway.clone(), *metric) {
+                    Ok(_) => success_count += 1,
+                    Err(e) => failures.push(format!("{name}：{e}")),
+                }
+            }
+            PendingAction::EditGateway {
+                name,
+                if_index,
+                old_gateway,
+                new_gateway,
+                metric,
+            } => {
+                match edit_gateway(
+                    name.clone(),
+                    *if_index,
+                    old_gateway.clone(),
+                    new_gateway.clone(),
+                    *metric,
+                ) {
+                    Ok(_) => success_count += 1,
+                    Err(e) => failures.push(format!("{name}：{e}")),
+                }
+            }
+            PendingAction::DeleteGateway { name, if_index, gateway } => {
+                match delete_gateway(name.clone(), *if_index, gateway.clone()) {
+                    Ok(_) => success_count += 1,
+                    Err(e) => failures.push(format!("{name}：{e}")),
+                }
+            }
+            PendingAction::SetInterfaceMetric { name, if_index, auto_metric, interface_metric } => {
+                match set_interface_metric(name.clone(), *if_index, *auto_metric, *interface_metric) {
+                    Ok(_) => success_count += 1,
+                    Err(e) => failures.push(format!("{name}：{e}")),
                 }
             }
         }

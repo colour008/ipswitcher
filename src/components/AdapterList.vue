@@ -8,6 +8,7 @@ import {
 	refreshing,
 	scheduleDelayedRefresh,
 } from '@/composables/useStore';
+import { useBubbleIndicator } from '@/composables/useBubbleIndicator';
 import {
 	saveConfig,
 	setAdapterEnabled,
@@ -18,6 +19,7 @@ import {
 } from '@/api/ipc';
 import type { PendingAction, AdapterInfo } from '@/types';
 import { Refresh, Search, Star, Connection } from '@element-plus/icons-vue';
+import CompactTooltip from './CompactTooltip.vue';
 
 const emit = defineEmits<{ (e: 'refresh'): void }>();
 
@@ -221,6 +223,15 @@ const filtered = computed(() => {
 	);
 });
 
+const {
+	containerRef: listBodyRef,
+	indicatorRef: listIndicatorRef,
+} = useBubbleIndicator({
+	direction: 'vertical',
+	activeSelector: '.adapter-row.is-current',
+	watchSources: () => [currentName.value, filtered.value],
+});
+
 function togglePin(row: { name: string }) {
 	const cur = pinnedSet();
 	appConfig.value.pinned = isPinned(row.name)
@@ -279,20 +290,19 @@ function openNetworkPanel() {
 				:prefix-icon="Search"
 				clearable
 				size="small" />
-			<el-tooltip
-				content="刷新网卡列表"
-				placement="top"
-				popper-class="app-tip">
+			<CompactTooltip text="刷新网卡列表">
 				<el-button
 					class="list-refresh"
+					aria-label="刷新网卡列表"
 					:icon="Refresh"
 					:loading="refreshing"
 					circle
 					@click="emit('refresh')" />
-			</el-tooltip>
+			</CompactTooltip>
 		</div>
 
-		<div class="list-body">
+		<div ref="listBodyRef" class="list-body">
+			<div ref="listIndicatorRef" class="adapter-indicator" aria-hidden="true"></div>
 			<div class="list-colhead">
 				<span class="col-main">网卡</span>
 				<div class="col-side">
@@ -311,17 +321,14 @@ function openNetworkPanel() {
 				}"
 				@click="onRow(row)"
 				@contextmenu="onRowContextMenu(row, $event)">
-				<el-tooltip
-					placement="right"
-					:show-after="200"
-					popper-class="adapter-tip">
+				<CompactTooltip placement="right" :show-after="200">
 					<template #content>
 						<div class="tip-info">
 							<div class="tip-heading">
-								<div class="tip-name" :title="row.name">{{ row.name }}</div>
+								<div class="tip-name">{{ row.name }}</div>
 								<span class="tip-status" :class="`is-${row.status}`">{{ row.status === 'connected' ? '已连接' : row.status === 'disabled' ? '已禁用' : '未连接' }}</span>
 							</div>
-							<div class="tip-device" :title="row.description">{{ row.description || '网络适配器' }}</div>
+							<div class="tip-device">{{ row.description || '网络适配器' }}</div>
 							<div class="tip-grid">
 								<div class="tip-cell"><span>IP地址</span><strong>{{ row.ipv4.join('、') || '-' }}</strong></div>
 								<div class="tip-cell"><span>速率</span><strong>{{ row.link_speed || '-' }}</strong></div>
@@ -346,7 +353,7 @@ function openNetworkPanel() {
 							{{ row.description }}
 						</div>
 					</div>
-				</el-tooltip>
+				</CompactTooltip>
 				<div class="col-side">
 					<div class="col-status">
 						<el-tag
@@ -368,26 +375,22 @@ function openNetworkPanel() {
 						>
 					</div>
 					<div class="col-toggle">
-						<el-tooltip
-							:content="isDisabled(row) ? '启用网卡' : '禁用网卡'"
-							placement="top"
-							popper-class="app-tip">
+						<CompactTooltip :text="isDisabled(row) ? '启用网卡' : '禁用网卡'">
 							<button
-								class="switch"
+								type="button" class="switch"
+								:aria-label="isDisabled(row) ? '启用网卡' : '禁用网卡'"
 								:class="{ 'is-on': !isDisabled(row) }"
 								:disabled="toggling === row.name"
 								@click.stop="toggleEnabled(row)">
 								<span class="switch-thumb"></span>
 							</button>
-						</el-tooltip>
+						</CompactTooltip>
 					</div>
 					<div class="col-action">
-						<el-tooltip
-							:content="isPinned(row.name) ? '取消置顶' : '置顶'"
-							placement="top"
-							popper-class="app-tip">
+						<CompactTooltip :text="isPinned(row.name) ? '取消置顶' : '置顶'">
 							<button
-								class="pin-btn"
+								type="button" class="pin-btn"
+								:aria-label="isPinned(row.name) ? '取消置顶' : '置顶'"
 								:class="{ 'is-on': isPinned(row.name) }"
 								@click.stop="togglePin(row)">
 								<svg viewBox="0 0 24 24" aria-hidden="true">
@@ -395,7 +398,7 @@ function openNetworkPanel() {
 										d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z" />
 								</svg>
 							</button>
-						</el-tooltip>
+						</CompactTooltip>
 					</div>
 				</div>
 			</div>
@@ -403,10 +406,12 @@ function openNetworkPanel() {
 
 		<div class="list-footer">
 			<span class="muted">共 {{ adapters.length }} 张网卡</span>
-			<button class="net-link" @click="openNetworkPanel">
-				<el-icon :size="12"><Connection /></el-icon>
-				<span>网络连接</span>
-			</button>
+			<CompactTooltip text="打开 Windows「网络连接」配置">
+				<button type="button" class="net-link" @click="openNetworkPanel">
+					<el-icon :size="12"><Connection /></el-icon>
+					<span>网络连接</span>
+				</button>
+			</CompactTooltip>
 		</div>
 
 		<teleport to="body">
@@ -467,12 +472,29 @@ function openNetworkPanel() {
 	background-color: transparent;
 }
 .list-body {
+	position: relative;
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
+	overflow-x: hidden;
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
+}
+.adapter-indicator {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	z-index: 0;
+	height: 0;
+	opacity: 0;
+	border: 1px solid var(--accent);
+	border-radius: 10px;
+	background: var(--accent-soft);
+	transform-origin: center center;
+	will-change: transform, height, opacity;
+	pointer-events: none;
 }
 .list-colhead {
 	display: flex;
@@ -511,6 +533,8 @@ function openNetworkPanel() {
 	justify-content: flex-end;
 }
 .adapter-row {
+	position: relative;
+	z-index: 1;
 	display: flex;
 	align-items: center;
 	gap: 4px;
@@ -523,14 +547,8 @@ function openNetworkPanel() {
 .adapter-row:hover {
 	background: var(--adapter-hover-bg);
 }
-.adapter-row.is-pinned:not(.is-current) {
-	background: color-mix(in srgb, var(--text-secondary) 12%, transparent);
-}
-.adapter-row.is-pinned:not(.is-current):hover {
-	background: color-mix(in srgb, var(--text-secondary) 18%, transparent);
-}
-.adapter-row.is-current {
-	background: var(--accent-soft);
+.adapter-row.is-current:hover {
+	background: transparent;
 }
 
 /* 信息区：名称一行、描述一行，纵向紧凑 */
@@ -670,40 +688,22 @@ function openNetworkPanel() {
 	color: var(--accent);
 	background: var(--accent-soft);
 }
-</style>
 
-<style>
-.adapter-tip.el-popper {
-	background: var(--panel-bg) !important;
-	background-color: var(--panel-bg) !important;
-	color: var(--text-primary) !important;
-	border: 1px solid var(--panel-border) !important;
-	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35) !important;
-	border-radius: 10px !important;
-	padding: 6px 8px !important;
-	max-width: min(280px, calc(100vw - 32px)) !important;
-}
-.adapter-tip .tip-info {
+.tip-info {
 	width: min(224px, calc(100vw - 64px));
-	min-width: 176px;
-	color: var(--text-primary);
 }
-.adapter-tip .tip-heading {
+.tip-heading {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 4px;
 }
-.adapter-tip .tip-name {
+.tip-name {
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	font-size: 11px;
+	overflow-wrap: anywhere;
 	font-weight: 650;
-	color: var(--text-primary);
 }
-.adapter-tip .tip-status {
+.tip-status {
 	flex: none;
 	padding: 2px 6px;
 	border-radius: 999px;
@@ -712,49 +712,40 @@ function openNetworkPanel() {
 	color: var(--success);
 	background: color-mix(in srgb, var(--success) 12%, transparent);
 }
-.adapter-tip .tip-status.is-disabled {
+.tip-status.is-disabled {
 	color: var(--text-secondary);
 	background: color-mix(in srgb, var(--text-secondary) 12%, transparent);
 }
-.adapter-tip .tip-status.is-disconnected {
+.tip-status.is-disconnected {
 	color: var(--danger);
 	background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
-.adapter-tip .tip-device {
+.tip-device {
 	margin-top: 2px;
 	padding-bottom: 5px;
 	border-bottom: 1px solid var(--panel-border);
 	color: var(--text-secondary);
-	font-size: 9px;
-	line-height: 1.4;
 	overflow-wrap: anywhere;
 }
-.adapter-tip .tip-grid {
+.tip-grid {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-	column-gap: 3px;
-	row-gap: 3px;
-	padding-top: 1px;
+	gap: 4px 8px;
+	padding-top: 4px;
 }
-.adapter-tip .tip-cell {
+.tip-cell {
 	display: flex;
 	flex-direction: column;
 	gap: 3px;
 	min-width: 0;
-	font-size: 9px;
-	line-height: 1.35;
 }
-.adapter-tip .tip-cell span {
+.tip-cell span {
 	color: var(--text-secondary);
-	font-size: 8.5px;
-	line-height: 1.35;
 }
-.adapter-tip .tip-cell strong {
+.tip-cell strong {
 	min-width: 0;
 	color: var(--text-primary);
-	font-size: 9.5px;
 	font-weight: 550;
-	line-height: 1.35;
 	font-variant-numeric: tabular-nums;
 	overflow-wrap: anywhere;
 }

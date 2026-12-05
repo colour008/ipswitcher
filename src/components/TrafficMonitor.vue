@@ -4,6 +4,7 @@ import { currentName, adapters } from '@/composables/useStore';
 import { getAdapterTraffic } from '@/api/ipc';
 import type { AdapterInfo, AdapterTrafficCounters } from '@/types';
 import { RefreshRight, Top, Bottom } from '@element-plus/icons-vue';
+import CompactTooltip from './CompactTooltip.vue';
 
 const props = defineProps<{ active: boolean }>();
 
@@ -258,16 +259,18 @@ onUnmounted(() => {
 				<span class="monitor-state" :class="{ unavailable, 'is-live': active && session && !unavailable }">
 					<i></i>{{ unavailable ? '暂不可用' : session ? '实时监测' : reading ? '连接中' : '等待数据' }}
 				</span>
-				<el-tooltip content="重置本次累计" placement="top" popper-class="app-tip">
-					<button class="reset-button" :disabled="!session" @click="resetSession">
+				<CompactTooltip text="重置本次累计">
+					<button type="button" class="reset-button" aria-label="重置本次累计" :disabled="!session" @click="resetSession">
 						<el-icon><RefreshRight /></el-icon>
 					</button>
-				</el-tooltip>
+				</CompactTooltip>
 			</div>
 		</div>
-		<div v-if="adapter" class="traffic-adapter" :title="adapter.description">
-			{{ adapter.name }}<span v-if="adapter.description"> · {{ adapter.description }}</span>
-		</div>
+		<CompactTooltip v-if="adapter" :text="adapter.description">
+			<div class="traffic-adapter">
+				{{ adapter.name }}<span v-if="adapter.description"> · {{ adapter.description }}</span>
+			</div>
+		</CompactTooltip>
 		<div v-else class="traffic-adapter muted">请选择网卡以查看流量</div>
 
 		<div class="traffic-metrics">

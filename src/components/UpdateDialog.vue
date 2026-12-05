@@ -19,10 +19,13 @@ const DOWNLOAD_CANCELLED = '更新已取消';
 const props = defineProps<{
   visible: boolean;
   info: UpdateInfo | null;
+  /** 用户是否已选择“不再自动提示更新” */
+  snoozed: boolean;
 }>();
 
 const emit = defineEmits<{
   'update:visible': [v: boolean];
+  'update:snoozed': [v: boolean];
 }>();
 
 type Phase = 'confirm' | 'downloading' | 'error';
@@ -33,6 +36,8 @@ const downloaded = ref(0);
 const total = ref(0);
 /** 是否保留现有网卡配置（当前仅记录，升级默认不删除配置文件） */
 const keepConfig = ref(true);
+/** 是否不再自动弹出更新提示（勾选后仅保留设置齿轮红点） */
+const snoozeChecked = ref(props.snoozed);
 /** 下载取消请求已发出，等待下载协程退出 */
 const cancelling = ref(false);
 let unlistenProgress: UnlistenFn | null = null;
@@ -78,6 +83,10 @@ function close() {
   emit('update:visible', false);
 }
 
+function onSnoozeChange() {
+  emit('update:snoozed', snoozeChecked.value);
+}
+
 // 对话框每次打开时回到确认态，关闭时清理进度订阅
 watch(
   () => props.visible,
@@ -88,6 +97,7 @@ watch(
       downloaded.value = 0;
       total.value = props.info?.assetSize ?? 0;
       keepConfig.value = true;
+      snoozeChecked.value = props.snoozed;
       cancelling.value = false;
     } else {
       cleanupProgress();
@@ -200,21 +210,33 @@ onUnmounted(cleanupProgress);
 
     <template #footer>
       <template v-if="phase === 'confirm'">
-        <div class="update-footer-row">
-          <label class="keep-config" :class="{ 'is-checked': keepConfig }">
-            <input v-model="keepConfig" type="checkbox" />
+        <div class="update-footer">
+          <label class="keep-config snooze-option" :class="{ 'is-checked': snoozeChecked }">
+            <input v-model="snoozeChecked" type="checkbox" @change="onSnoozeChange" />
             <span class="keep-config-check" aria-hidden="true">
-              <svg v-if="keepConfig" viewBox="0 0 16 16"><path d="m3.5 8.2 3 3 6-6.4" /></svg>
+              <svg v-if="snoozeChecked" viewBox="0 0 16 16"><path d="m3.5 8.2 3 3 6-6.4" /></svg>
             </span>
             <span class="keep-config-copy">
-              <strong>保留现有配置</strong>
+              <strong>不再自动弹出更新提示</strong>
+              <small>后续仅在设置图标保留红点提醒</small>
             </span>
           </label>
-          <div class="update-footer-actions">
-            <el-button @click="close">稍后再说</el-button>
-            <el-button type="primary" :disabled="!info?.assetUrl" @click="startUpdate"
-              >立即更新</el-button
-            >
+          <div class="update-footer-row">
+            <label class="keep-config" :class="{ 'is-checked': keepConfig }">
+              <input v-model="keepConfig" type="checkbox" />
+              <span class="keep-config-check" aria-hidden="true">
+                <svg v-if="keepConfig" viewBox="0 0 16 16"><path d="m3.5 8.2 3 3 6-6.4" /></svg>
+              </span>
+              <span class="keep-config-copy">
+                <strong>保留现有配置</strong>
+              </span>
+            </label>
+            <div class="update-footer-actions">
+              <el-button @click="close">稍后再说</el-button>
+              <el-button type="primary" :disabled="!info?.assetUrl" @click="startUpdate"
+                >立即更新</el-button
+              >
+            </div>
           </div>
         </div>
       </template>
@@ -324,6 +346,13 @@ onUnmounted(cleanupProgress);
 
 .keep-config:hover {
   background: transparent;
+}
+
+.update-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
 }
 
 .update-footer-row {

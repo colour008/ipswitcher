@@ -8,6 +8,7 @@ import {
 	onDiagDone,
 } from '@/api/ipc';
 import { useScopedListeners } from '@/composables/useScopedListeners';
+import { useBubbleIndicator } from '@/composables/useBubbleIndicator';
 
 interface Preset {
 	key: string;
@@ -63,6 +64,15 @@ const presets: Preset[] = [
 ];
 
 const activePreset = ref('ipconfig_all');
+
+const {
+	containerRef: presetGroupRef,
+	indicatorRef: presetIndicatorRef,
+} = useBubbleIndicator({
+	direction: 'horizontal',
+	activeSelector: '.el-radio-button.is-active',
+	watchSources: () => activePreset.value,
+});
 const target = ref('');
 const extraArgs = ref('');
 const running = ref(false);
@@ -225,12 +235,15 @@ function lineClass(line: string): string {
 		<div class="panel diag-toolbar">
 			<div class="preset-row">
 				<el-radio-group
+					ref="presetGroupRef"
 					v-model="activePreset"
 					size="default"
 					:disabled="running">
+					<div ref="presetIndicatorRef" class="preset-indicator" aria-hidden="true"></div>
 					<el-radio-button
 						v-for="p in presets"
 						:key="p.key"
+						:class="{ 'is-active': activePreset === p.key }"
 						:value="p.key">
 						{{ p.label }}
 					</el-radio-button>
@@ -331,9 +344,29 @@ function lineClass(line: string): string {
 	flex-wrap: wrap;
 }
 .preset-row :deep(.el-radio-group) {
+	position: relative;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
+}
+.preset-indicator {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 0;
+	width: 0;
+	opacity: 0;
+	border: 1px solid var(--accent);
+	border-radius: 7px;
+	background: var(--accent-soft);
+	transform-origin: center center;
+	will-change: transform, width, opacity;
+	pointer-events: none;
+}
+.preset-row :deep(.el-radio-button) {
+	position: relative;
+	z-index: 1;
 }
 .preset-row :deep(.el-radio-button__inner) {
 	border: 1px solid var(--panel-border-glass);
@@ -354,9 +387,11 @@ function lineClass(line: string): string {
 	color: var(--accent);
 }
 .preset-row
-	:deep(.el-radio-button__original-radio:checked + .el-radio-button__inner) {
-	border-color: var(--accent);
-	background: var(--accent-soft);
+	:deep(.el-radio-button__original-radio:checked + .el-radio-button__inner),
+.preset-row
+	:deep(.el-radio-button__original-radio:checked + .el-radio-button__inner:hover) {
+	border-color: transparent;
+	background: transparent;
 	box-shadow: none;
 	color: var(--accent);
 }

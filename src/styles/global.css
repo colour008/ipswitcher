@@ -299,21 +299,6 @@ body {
 	background: var(--panel-glass);
 	color: var(--text-primary);
 }
-.settings-dialog .settings-support-trigger.el-button {
-	flex: none;
-	height: 26px;
-	margin-left: auto;
-	padding: 0 8px;
-	border-radius: 7px;
-	color: var(--text-secondary);
-	font-size: 13px;
-	font-weight: 550;
-}
-.settings-dialog .settings-support-trigger.el-button:hover,
-.settings-dialog .settings-support-trigger.el-button:focus-visible {
-	background: var(--accent-soft);
-	color: var(--accent);
-}
 .support-donation-popover.el-popper {
 	width: 310px !important;
 	max-width: calc(100vw - 24px) !important;
@@ -757,13 +742,6 @@ html:not(.dark) :is(.settings-dialog .settings-close-radios, .form-col .mode-rad
 
 /* 挂件透明度提示保持紧凑，避免顶部操作行附近遮挡内容 */
 .app-tip.widget-opacity-tip.el-popper {
-	min-height: 0;
-	padding: 2px 5px;
-	font-size: 8px;
-	line-height: 1.15;
-}
-
-.app-tip.widget-control-tip.el-popper {
 	min-height: 0;
 	padding: 2px 5px;
 	font-size: 8px;
