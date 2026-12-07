@@ -105,21 +105,12 @@ npm run app:build
 | 绿色便携版 | [IPSwitcher_v2.4.3_portable.zip](https://github.com/colour008/ipswitcher/releases/download/v2.4.3/IPSwitcher_v2.4.3_portable.zip) | 解压即用，配置保存在程序同级目录 |
 | 免安装单文件 | [IPSwitcher.exe](https://github.com/colour008/ipswitcher/releases/download/v2.4.3/IPSwitcher.exe) | 单文件可执行程序 |
 
-## 路线图
+## 版本产品线
 
-**基础体验**
+项目自 v2.5.0 起分为 **Pro** 与 **lite** 两条维护线：
 
-- 配置备份与导入导出（JSON）
-
-**运维工具**
-
-- DHCP 服务器枚举
-- 网络连通性自检（网关 / 外网 / DNS 一键探测）
-- IP 占用 / 冲突检测
-- 网卡维护操作（重置适配器、刷新 ARP）
-- 托盘菜单快捷切换网卡方案
-- 扫描结果导出（复制 / CSV）
-- 配置快照与一键还原
+- **lite 版（本仓库当前线，v2.4.3）**：保留网卡 IP/DNS 切换等常用功能，后续只维护发现的已知问题，不再新增功能。
+- **Pro 版（独立私有仓库 `ipswitcher-pro`，分支 `pro/2.5.0`）**：在 lite 常用功能基础上，加入内置诊断终端、本机状态监控、网卡识别增强、侧边栏折叠等较多新功能，后续功能持续增加。
 
 详细使用说明见 [使用说明.md](./使用说明.md)。
 
