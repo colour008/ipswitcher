@@ -85,6 +85,7 @@ export interface AppConfig {
   autostart?: boolean | null;
   widget_visible?: boolean | null;
   traffic_monitor_enabled?: boolean | null;
+  interface_animations_enabled?: boolean | null;
   widget_adapter?: string | null;
   widget_opacity?: number | null;
   widget_width?: number | null;

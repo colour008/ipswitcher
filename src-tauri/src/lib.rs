@@ -118,6 +118,7 @@ fn save_config_cmd(
     app: AppHandle,
     mut config: types::AppConfig,
     traffic_monitor_enabled: Option<bool>,
+    interface_animations_enabled: Option<bool>,
 ) -> Result<(), String> {
     let current = load_config(&app);
     // 挂件独立保存的偏好可能比主窗口中的配置副本更新。
@@ -131,7 +132,7 @@ fn save_config_cmd(
     config.autostart = current.autostart;
     config.traffic_monitor_enabled = traffic_monitor_enabled.or(current.traffic_monitor_enabled);
     config.host_history = current.host_history;
-    save_config(&app, &config)?;
+    config::save_config_with_animation_preference(&app, &config, interface_animations_enabled)?;
     if let Some(enabled) = traffic_monitor_enabled {
         publish_traffic_monitor_enabled(&app, enabled);
     }

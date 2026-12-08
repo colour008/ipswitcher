@@ -126,6 +126,9 @@ pub struct AppConfig {
     /// 是否监控流量（缺省 true），同时控制主窗口和挂件
     #[serde(default)]
     pub traffic_monitor_enabled: Option<bool>,
+    /// 是否开启界面动效（缺省关闭），同时控制主窗口和挂件
+    #[serde(default)]
+    pub interface_animations_enabled: Option<bool>,
     /// 挂件选中的网卡接口别名
     #[serde(default)]
     pub widget_adapter: Option<String>,

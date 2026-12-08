@@ -6,7 +6,7 @@ import type { AdapterInfo, AdapterTrafficCounters } from '@/types';
 import { RefreshRight, Top, Bottom } from '@element-plus/icons-vue';
 import CompactTooltip from './CompactTooltip.vue';
 
-const props = defineProps<{ active: boolean }>();
+const props = defineProps<{ active: boolean; animate?: boolean }>();
 
 interface CounterBaseline {
 	initial: number;
@@ -250,7 +250,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-	<section class="traffic-card panel">
+	<section class="traffic-card panel" :class="{ 'has-motion': active && animate }">
 		<div class="traffic-header">
 			<div class="traffic-heading">
 				<span class="traffic-title">流量监控</span>
@@ -342,10 +342,10 @@ onUnmounted(() => {
 	border-radius: 50%;
 	background: currentColor;
 }
-.monitor-state.is-live i {
+.has-motion .monitor-state.is-live i {
 	animation: monitor-pulse 1.8s ease-in-out infinite;
 }
-.monitor-state.is-live i::before {
+.has-motion .monitor-state.is-live i::before {
 	content: '';
 	position: absolute;
 	inset: -2px;
@@ -395,9 +395,12 @@ onUnmounted(() => {
 	cursor: not-allowed;
 }
 @media (prefers-reduced-motion: reduce) {
-	.monitor-state.is-live i,
-	.monitor-state.is-live i::before {
+	.has-motion .monitor-state.is-live i,
+	.has-motion .monitor-state.is-live i::before {
 		animation: none;
+	}
+	.has-motion .metric-wave :is(.wave-area, .wave-line) {
+		transition: none;
 	}
 }
 .traffic-adapter {
@@ -427,8 +430,9 @@ onUnmounted(() => {
 }
 .metric-wave { display:block; width:100%; height:30px; margin:4px 0 2px; pointer-events:none; overflow:visible; }
 .metric-wave .grid-line { fill:none; stroke:var(--panel-border); stroke-width:.65; stroke-dasharray:2 2; opacity:.75; }
-.metric-wave .wave-area { fill:var(--accent); fill-opacity:.16; stroke:none; transition:d .35s ease; }
-.metric-wave .wave-line { fill:none; stroke:var(--accent); stroke-width:.8; stroke-linecap:round; stroke-linejoin:round; transition:d .35s ease; }
+.metric-wave .wave-area { fill:var(--accent); fill-opacity:.16; stroke:none; }
+.metric-wave .wave-line { fill:none; stroke:var(--accent); stroke-width:.8; stroke-linecap:round; stroke-linejoin:round; }
+.has-motion .metric-wave :is(.wave-area, .wave-line) { transition: d .35s ease; }
 .download-wave .wave-area { fill:var(--success); }
 .download-wave .wave-line { stroke:var(--success); }
 .metric-item + .metric-item {

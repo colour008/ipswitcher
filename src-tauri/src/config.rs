@@ -137,15 +137,30 @@ fn update_config_file(path: &Path, update: impl FnOnce(&mut AppConfig)) -> Resul
 }
 
 pub fn save_config(app: &AppHandle, config: &AppConfig) -> Result<(), String> {
-    save_config_snapshot(&config_path(app), config)
+    save_config_with_animation_preference(app, config, None)
 }
 
-fn save_config_snapshot(path: &Path, config: &AppConfig) -> Result<(), String> {
+pub fn save_config_with_animation_preference(
+    app: &AppHandle,
+    config: &AppConfig,
+    interface_animations_enabled: Option<bool>,
+) -> Result<(), String> {
+    save_config_snapshot(&config_path(app), config, interface_animations_enabled)
+}
+
+fn save_config_snapshot(
+    path: &Path,
+    config: &AppConfig,
+    interface_animations_enabled: Option<bool>,
+) -> Result<(), String> {
     update_config_file(path, |current| {
         // 常用 DNS 独立保存，通用设置和挂件写入时保留最新的 DNS 清单。
         let mut snapshot = config.clone();
         snapshot.dns_presets = current.dns_presets.take();
         snapshot.custom_dns_profiles = std::mem::take(&mut current.custom_dns_profiles);
+        // 只有设置页显式提交时才更新动画偏好，避免其他窗口的旧快照覆盖它。
+        snapshot.interface_animations_enabled =
+            interface_animations_enabled.or(current.interface_animations_enabled);
         *current = snapshot;
     })
 }
@@ -212,6 +227,31 @@ mod tests {
     use std::time::SystemTime;
 
     #[test]
+    fn animation_preference_survives_stale_config_writes() -> Result<(), String> {
+        let stamp = SystemTime::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "ipswitcher-animation-config-{}-{stamp}.json",
+            std::process::id()
+        ));
+        let result = (|| {
+            std::fs::write(&path, r#"{"theme":"dark"}"#).map_err(|e| e.to_string())?;
+            let old_config = read_config(&path)?;
+            assert!(!old_config.interface_animations_enabled.unwrap_or(false));
+            save_config_snapshot(&path, &old_config, Some(true))?;
+            save_config_snapshot(&path, &old_config, None)?;
+            assert_eq!(read_config(&path)?.interface_animations_enabled, Some(true));
+
+            let enabled_config = read_config(&path)?;
+            save_config_snapshot(&path, &enabled_config, Some(false))?;
+            save_config_snapshot(&path, &enabled_config, None)?;
+            assert_eq!(read_config(&path)?.interface_animations_enabled, Some(false));
+            Ok(())
+        })();
+        let _ = std::fs::remove_file(&path);
+        result
+    }
+
+    #[test]
     fn config_writes_preserve_dns_overrides_and_custom_entries() -> Result<(), String> {
         let stamp = SystemTime::UNIX_EPOCH.elapsed().unwrap().as_nanos();
         let path = std::env::temp_dir().join(format!(
@@ -235,7 +275,7 @@ mod tests {
                 config.custom_dns_profiles.push(custom);
             })?;
             old_config.theme = Some("light".into());
-            save_config_snapshot(&path, &old_config)?;
+            save_config_snapshot(&path, &old_config, None)?;
             let saved = read_config(&path)?;
             assert_eq!(saved.dns_presets, Some(json!([])));
             assert_eq!(saved.custom_dns_profiles[0].id, "personal");
@@ -245,7 +285,7 @@ mod tests {
             update_config_file(&path, |config| {
                 config.dns_presets = Some(invalid_presets.clone());
             })?;
-            save_config_snapshot(&path, &old_config)?;
+            save_config_snapshot(&path, &old_config, None)?;
             assert_eq!(read_config(&path)?.dns_presets, Some(invalid_presets));
             Ok(())
         })();

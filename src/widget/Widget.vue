@@ -68,6 +68,11 @@ let configRequest = 0;
 const applying = ref<null | 'dhcp' | 'static'>(null);
 /// 背景不透明度（0.0 ~ 1.0），仅作用于卡片背景，字体始终保持不透明
 const opacity = ref<number>(0.75);
+const pageVisible = ref(!document.hidden);
+function syncPageVisibility() {
+	pageVisible.value = !document.hidden;
+	syncTrafficTimer();
+}
 /// 挂件固定基线高度，纵向不可调整
 const BASE_HEIGHT = 246;
 /// 横向拉宽区间（逻辑像素）
@@ -414,7 +419,7 @@ function toggleProfileMenu() {
 onMounted(async () => {
   document.addEventListener('pointerdown', onDocPointerDown);
   document.addEventListener('keydown', onDocKeydown);
-  document.addEventListener('visibilitychange', syncTrafficTimer);
+  document.addEventListener('visibilitychange', syncPageVisibility);
   try {
     await Promise.all([
       registerListener(onAdaptersChanged(applyAdapterSnapshot)),
@@ -703,7 +708,7 @@ async function openMain() {
   <el-config-provider :locale="zhCn">
     <div
         class="widget-root"
-        :class="{ pinned }"
+        :class="{ pinned, 'has-motion': pageVisible && appConfig?.interface_animations_enabled }"
         :style="styleVars"
         @pointerdown="onDragStart"
         @contextmenu="onContextMenu">
@@ -877,7 +882,7 @@ async function openMain() {
         <div class="actions" role="group" aria-label="IP 获取方式">
           <el-button
               size="small"
-              :class="{ 'is-current': adapter?.dhcp_enabled }"
+              :class="{ 'is-current': adapter?.dhcp_enabled, 'is-single': !hasMultipleStaticProfiles }"
               :loading="applying === 'dhcp'"
               :disabled="!adapter"
               @click="applyDhcpNow">
@@ -885,7 +890,9 @@ async function openMain() {
           </el-button>
 
           <!-- 单套或无方案时保持原有按钮；多套方案时支持主按钮套用 + 操作栏上方下拉切换 -->
-          <div class="static-action-wrap">
+          <div
+              class="static-action-wrap"
+              :class="{ 'is-single': !hasMultipleStaticProfiles }">
             <div
                 v-if="hasMultipleStaticProfiles"
                 class="static-split-btn"
@@ -1083,8 +1090,6 @@ async function openMain() {
       transparent 48%
   ),
   rgb(var(--widget-rgb) / var(--widget-bg-alpha, 0.75));
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
   border: 1px solid color-mix(
       in srgb,
       var(--accent) var(--root-border-alpha, 7.5%),
@@ -1664,6 +1669,22 @@ html:not(.dark) .widget-root {
   display: flex;
 }
 
+/* 单套 / 无方案：DHCP 与固定 IP 两按钮均分操作栏宽度铺满，避免按钮右侧留白 */
+.actions .el-button.is-single {
+  flex: 1 1 0;
+  width: auto;
+}
+
+.static-action-wrap.is-single {
+  flex: 1 1 0;
+  width: 100%;
+  margin-left: 0;
+}
+
+.static-action-wrap.is-single > .el-button {
+  width: 100%;
+}
+
 .static-split-btn {
   position: relative;
   width: 100%;
@@ -1765,8 +1786,6 @@ html:not(.dark) .widget-root {
   border-radius: 9px;
   border: 1px solid color-mix(in srgb, var(--panel-border) 88%, transparent);
   background: color-mix(in srgb, var(--panel-bg) 94%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  backdrop-filter: blur(16px) saturate(140%);
   box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.24);
 }
 
@@ -1875,7 +1894,7 @@ html:not(.dark) .widget-root {
   border-radius: 50%;
   background: rgba(76, 141, 255, 0.32);
   pointer-events: none;
-  animation: opacity-handle-pulse 2.4s ease-in-out infinite;
+  opacity: 0.45;
 }
 
 @keyframes opacity-handle-pulse {
@@ -1890,9 +1909,9 @@ html:not(.dark) .widget-root {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .opacity-slider :deep(.el-slider__button::after) {
-    animation: none;
+@media (prefers-reduced-motion: no-preference) {
+  .has-motion .opacity-control:is(:hover, :focus-within) :deep(.el-slider__button::after) {
+    animation: opacity-handle-pulse 2.4s ease-in-out infinite;
   }
 }
 

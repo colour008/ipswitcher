@@ -138,8 +138,12 @@ export const shouldPromptAdmin = () => invoke<boolean>("should_prompt_admin");
 
 export const getConfig = () => invoke<AppConfig>("get_config");
 
-export const saveConfig = (config: AppConfig, trafficMonitorEnabled?: boolean) =>
-  invoke<void>("save_config_cmd", { config, trafficMonitorEnabled });
+export const saveConfig = (
+  config: AppConfig,
+  trafficMonitorEnabled?: boolean,
+  interfaceAnimationsEnabled?: boolean,
+) =>
+  invoke<void>("save_config_cmd", { config, trafficMonitorEnabled, interfaceAnimationsEnabled });
 
 export const onTrafficMonitorChanged = (cb: (enabled: boolean) => void) =>
   listen<boolean>("traffic-monitor-changed", (e) => cb(e.payload));

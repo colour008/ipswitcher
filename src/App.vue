@@ -40,6 +40,7 @@ import AdapterDetail from '@/components/AdapterDetail.vue';
 import wechatDonationQr from '@/assets/donation/wechat-qr.png';
 import alipayDonationQr from '@/assets/donation/alipay-qr.png';
 import catAnimation from '@/assets/cat-animation.svg';
+import supportCat from '@/assets/support-cat.svg';
 
 import {
 	Setting,
@@ -77,6 +78,13 @@ const closeAction = ref<'exit' | 'tray'>('tray');
 const widgetVisible = ref(true);
 const trafficMonitorEnabled = ref(true);
 const savedTrafficMonitorEnabled = ref<boolean>();
+const interfaceAnimationsEnabled = ref(false);
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const prefersReducedMotion = ref(reducedMotion.matches);
+
+function syncReducedMotion() {
+	prefersReducedMotion.value = reducedMotion.matches;
+}
 const autostart = ref(true);
 const updateVisible = ref(false);
 const updateInfo = ref<UpdateInfo | null>(null);
@@ -92,6 +100,8 @@ const windowShown = ref(true);
 const windowMinimized = ref(false);
 const pageVisible = ref(!document.hidden);
 const monitoringActive = computed(() => windowShown.value && pageVisible.value && !windowMinimized.value);
+const animationsActive = computed(() => monitoringActive.value
+	&& appConfig.value.interface_animations_enabled === true && !prefersReducedMotion.value);
 const windowMaximized = ref(false);
 const bodyRef = ref<HTMLElement | null>(null);
 
@@ -332,6 +342,8 @@ async function minimizeMain() {
 }
 
 onMounted(async () => {
+	reducedMotion.addEventListener('change', syncReducedMotion);
+	syncReducedMotion();
 	document.addEventListener('visibilitychange', onPageVisibilityChanged);
 	document.addEventListener('pointerdown', onDocPointerDown);
 	document.addEventListener('keydown', onDocKeydown);
@@ -357,6 +369,7 @@ onMounted(async () => {
 			void getConfig()
 				.then((cfg) => {
 					appConfig.value.theme = cfg.theme;
+						appConfig.value.interface_animations_enabled = cfg.interface_animations_enabled;
 					applyTheme(cfg.theme === 'light' ? 'light' : 'dark');
 				})
 				.catch(() => undefined);
@@ -463,6 +476,7 @@ onUnmounted(() => {
 	}
 	document.removeEventListener('pointerdown', onDocPointerDown);
 	document.removeEventListener('keydown', onDocKeydown);
+	reducedMotion.removeEventListener('change', syncReducedMotion);
 	document.removeEventListener('visibilitychange', onPageVisibilityChanged);
 	window.removeEventListener('resize', updateSettingsPosition);
 	if (windowStateSyncTimer) clearTimeout(windowStateSyncTimer);
@@ -475,6 +489,7 @@ async function openSettings() {
 		appConfig.value.close_action === 'exit' ? 'exit' : 'tray';
 	widgetVisible.value = appConfig.value.widget_visible ?? true;
 	trafficMonitorEnabled.value = savedTrafficMonitorEnabled.value ?? true;
+	interfaceAnimationsEnabled.value = appConfig.value.interface_animations_enabled ?? false;
 	try {
 		autostart.value = await getAutostart();
 	} catch {
@@ -512,13 +527,16 @@ async function saveDefaultAdapter() {
 	const showDesktopWidget = widgetVisible.value;
 	const trafficChange = trafficMonitorEnabled.value === (savedTrafficMonitorEnabled.value ?? true)
 		? undefined : trafficMonitorEnabled.value;
+	const animationChange = interfaceAnimationsEnabled.value === (appConfig.value.interface_animations_enabled ?? false)
+		? undefined : interfaceAnimationsEnabled.value;
 	const changes = {
 		default_adapter: defaultAdapter.value || null,
 		close_action: closeAction.value,
 		autostart: autostart.value,
 	};
 	try {
-		await saveConfig({ ...appConfig.value, ...changes }, trafficChange);
+		await saveConfig({ ...appConfig.value, ...changes }, trafficChange, animationChange);
+		if (animationChange !== undefined) appConfig.value.interface_animations_enabled = animationChange;
 		Object.assign(appConfig.value, changes);
 		emitConfigChanged();
 		if (showDesktopWidget) await showWidget();
@@ -698,7 +716,7 @@ function onUpdateSnoozed(snoozed: boolean) {
 						:aria-expanded="supportPopoverVisible"
 						aria-label="支持作者"
 						@click.stop="toggleSupportPopover">
-						<img class="support-cat-icon" :src="catAnimation" alt="支持作者" aria-hidden="true" />
+						<img class="support-cat-icon" :src="animationsActive ? catAnimation : supportCat" alt="" aria-hidden="true" />
 					</el-button>
 				</el-tooltip>
 				<el-tooltip
@@ -761,7 +779,7 @@ function onUpdateSnoozed(snoozed: boolean) {
 				:class="{ 'is-resizing': isResizingSidebar }"
 				:style="{ width: sidebarWidth + 'px' }">
 				<AdapterList class="sidebar-adapter-list" @refresh="refreshAdapterList()" />
-				<TrafficMonitor v-if="savedTrafficMonitorEnabled" :active="monitoringActive" />
+				<TrafficMonitor v-if="savedTrafficMonitorEnabled" :active="monitoringActive" :animate="animationsActive" />
 				<div
 					class="sidebar-edge-handle"
 					role="separator"
@@ -854,6 +872,15 @@ function onUpdateSnoozed(snoozed: boolean) {
 							<span class="settings-row-icon"><el-icon><DataLine /></el-icon></span>
 							<span class="settings-row-text">流量监控</span>
 							<el-switch v-model="trafficMonitorEnabled" size="small" aria-label="流量监控" class="settings-row-control" />
+						</div>
+						<div class="settings-row settings-animation-row">
+							<div>
+								<span class="settings-row-text">界面动画</span>
+								<div class="settings-animation-description">
+									开启后显示标题栏猫咪、仪表和流量曲线动效。
+								</div>
+							</div>
+							<el-switch v-model="interfaceAnimationsEnabled" size="small" aria-label="界面动画" />
 						</div>
 					</div>
 					<div class="settings-row">
@@ -1035,6 +1062,15 @@ function onUpdateSnoozed(snoozed: boolean) {
 }
 .header-right :deep(.support-cat-trigger.el-button:hover) {
 	background: transparent !important;
+}
+.settings-animation-row {
+	justify-content: space-between;
+	gap: 12px;
+}
+.settings-animation-description {
+	margin-top: 3px;
+	color: var(--text-secondary);
+	font-size: 11px;
 }
 .support-cat-icon {
 	display: block;
