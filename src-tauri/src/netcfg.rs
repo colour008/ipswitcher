@@ -354,7 +354,7 @@ pub fn get_adapter_traffic(
 #[tauri::command]
 pub fn get_adapter_traffic(name: String, if_index: Option<u32>) -> Result<AdapterTrafficCounters, String> {
     let _ = (name, if_index);
-    Err("流量监控仅支持 Windows".to_string())
+    Err("网络监控仅支持 Windows".to_string())
 }
 
 #[derive(Debug, Deserialize)]

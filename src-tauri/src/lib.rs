@@ -7,6 +7,7 @@ mod encoding;
 mod netcfg;
 mod process;
 mod scanner;
+mod socket_counts;
 mod types;
 mod update;
 
@@ -345,7 +346,7 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let traffic_monitor = CheckMenuItem::with_id(
         app,
         "traffic-monitor",
-        "流量监控",
+        "网络监控",
         true,
         startup_cfg.traffic_monitor_enabled.unwrap_or(true),
         None::<&str>,
@@ -404,7 +405,7 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                     Ok(()) => publish_traffic_monitor_enabled(app, enabled),
                     Err(error) => {
                         let _ = app.state::<TrafficMonitorMenu>().0.set_checked(previous);
-                        eprintln!("切换流量监控失败：{error}");
+                        eprintln!("切换网络监控失败：{error}");
                     }
                 }
             }
@@ -527,6 +528,7 @@ pub fn run() {
             netcfg::list_adapters,
             netcfg::schedule_adapter_refresh,
             netcfg::get_adapter_traffic,
+            socket_counts::get_socket_counts,
             netcfg::apply_static,
             netcfg::apply_dhcp,
             netcfg::apply_dns,

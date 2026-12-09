@@ -68,11 +68,6 @@ let configRequest = 0;
 const applying = ref<null | 'dhcp' | 'static'>(null);
 /// 背景不透明度（0.0 ~ 1.0），仅作用于卡片背景，字体始终保持不透明
 const opacity = ref<number>(0.75);
-const pageVisible = ref(!document.hidden);
-function syncPageVisibility() {
-	pageVisible.value = !document.hidden;
-	syncTrafficTimer();
-}
 /// 挂件固定基线高度，纵向不可调整
 const BASE_HEIGHT = 246;
 /// 横向拉宽区间（逻辑像素）
@@ -419,7 +414,7 @@ function toggleProfileMenu() {
 onMounted(async () => {
   document.addEventListener('pointerdown', onDocPointerDown);
   document.addEventListener('keydown', onDocKeydown);
-  document.addEventListener('visibilitychange', syncPageVisibility);
+  document.addEventListener('visibilitychange', syncTrafficTimer);
   try {
     await Promise.all([
       registerListener(onAdaptersChanged(applyAdapterSnapshot)),
@@ -708,7 +703,7 @@ async function openMain() {
   <el-config-provider :locale="zhCn">
     <div
         class="widget-root"
-        :class="{ pinned, 'has-motion': pageVisible && appConfig?.interface_animations_enabled }"
+        :class="{ pinned }"
         :style="styleVars"
         @pointerdown="onDragStart"
         @contextmenu="onContextMenu">
@@ -1895,24 +1890,6 @@ html:not(.dark) .widget-root {
   background: rgba(76, 141, 255, 0.32);
   pointer-events: none;
   opacity: 0.45;
-}
-
-@keyframes opacity-handle-pulse {
-  0%,
-  100% {
-    opacity: 0.35;
-    transform: scale(0.8);
-  }
-  50% {
-    opacity: 0.8;
-    transform: scale(1.4);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .has-motion .opacity-control:is(:hover, :focus-within) :deep(.el-slider__button::after) {
-    animation: opacity-handle-pulse 2.4s ease-in-out infinite;
-  }
 }
 
 /* 边缘缩放热区 */

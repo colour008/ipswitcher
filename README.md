@@ -1,6 +1,6 @@
 # IPSwitcher 网卡 IP 快速切换工具
 
-基于 **Tauri v2 + Vue 3 + TypeScript + Vite + Element Plus** 的 Windows 桌面工具，支持网卡 IP/DNS 快速切换、单网卡多 IP / 多网关与接口跃点管理、多网卡批量管理、配置库保存与新建、主机扫描、常用 DNS 测速对比、实时流量监控（含速率趋势曲线）、常用网络诊断，并支持应用内检查版本更新。
+基于 **Tauri v2 + Vue 3 + TypeScript + Vite + Element Plus** 的 Windows 桌面工具，支持网卡 IP/DNS 快速切换、单网卡多 IP / 多网关与接口跃点管理、多网卡批量管理、配置库保存与新建、主机扫描、常用 DNS 测速对比、网络监控（含速率趋势曲线与 TCP/UDP 连接统计）、常用网络诊断，并支持应用内检查版本更新。
 
 ## 界面预览
 

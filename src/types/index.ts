@@ -54,6 +54,12 @@ export interface AdapterTrafficCounters {
   sampled_at: number;
 }
 
+export interface SocketCounts {
+  tcp_established: number | null;
+  udp_endpoints: number | null;
+  sampled_at_ms: number | null;
+}
+
 /** 保存的 IP 方案 */
 export interface IpProfile {
   id: string;

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { currentName, adapters } from '@/composables/useStore';
-import { getAdapterTraffic } from '@/api/ipc';
-import type { AdapterInfo, AdapterTrafficCounters } from '@/types';
-import { RefreshRight, Top, Bottom } from '@element-plus/icons-vue';
+import { getAdapterTraffic, getSocketCounts } from '@/api/ipc';
+import type { AdapterInfo, AdapterTrafficCounters, SocketCounts } from '@/types';
+import { Bottom, Connection, RefreshRight, Share, Top } from '@element-plus/icons-vue';
 import CompactTooltip from './CompactTooltip.vue';
+import TrafficWave from './TrafficWave.vue';
 
 const props = defineProps<{ active: boolean; animate?: boolean }>();
 
@@ -24,23 +25,47 @@ const sessions = shallowReactive(new Map<string, TrafficSession>());
 const uploadRate = ref(0);
 const downloadRate = ref(0);
 const HISTORY_WINDOW_SECONDS = 60;
-const uploadHistory = shallowRef<number[]>(Array(HISTORY_WINDOW_SECONDS).fill(0));
-const downloadHistory = shallowRef<number[]>(Array(HISTORY_WINDOW_SECONDS).fill(0));
-const uploadPath = computed(() => sparkline(uploadHistory.value));
-const downloadPath = computed(() => sparkline(downloadHistory.value));
-const uploadArea = computed(() => `${uploadPath.value} L120 27 L0 27 Z`);
-const downloadArea = computed(() => `${downloadPath.value} L120 27 L0 27 Z`);
+const TRAFFIC_SAMPLE_MS = 1000;
+const SOCKET_SAMPLE_MS = 2000;
+const historyEpoch = ref(0);
+const emptyHistory = () => Array<number>(HISTORY_WINDOW_SECONDS + 1).fill(0);
+const uploadHistory = shallowRef(emptyHistory());
+const downloadHistory = shallowRef(emptyHistory());
+const AXIS_INTERVALS = 4;
+const axisStep = computed(() => {
+	const peak = Math.max(1024, ...uploadHistory.value, ...downloadHistory.value);
+	return 2 ** Math.ceil(Math.log2(peak / AXIS_INTERVALS));
+});
+const axisLabels = computed(() => Array.from({ length: AXIS_INTERVALS + 1 }, (_, index) => ({
+	text: formatRate((AXIS_INTERVALS - index) * axisStep.value),
+	position: (index * 25) + '%',
+})));
+const plot = computed(() => {
+	const max = axisStep.value * AXIS_INTERVALS;
+	return { upload: sparkline(uploadHistory.value, max), download: sparkline(downloadHistory.value, max) };
+});
 const reading = ref(false);
 const unavailable = ref(false);
 const clock = ref(Date.now());
+const socketCounts = shallowRef<SocketCounts | null>(null);
+const countFormat = new Intl.NumberFormat();
+const sampleTimeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
+const socketHint = computed(() => {
+	const timestamp = socketCounts.value?.sampled_at_ms;
+	return '整机 IPv4 和 IPv6' + (timestamp == null ? '' : ` · 采样于 ${sampleTimeFormat.format(timestamp)}`);
+});
 
 const adapter = computed(
 	() => adapters.value.find((item) => item.name === currentName.value) ?? null,
 );
+const adapterLabel = computed(() => [adapter.value?.name, adapter.value?.description].filter(Boolean).join(' · '));
 const adapterKey = computed(() => adapter.value ? trafficKey(adapter.value) : null);
 const session = computed(() =>
 	adapterKey.value ? sessions.get(adapterKey.value) ?? null : null,
 );
+const monitoring = computed(() => Boolean(adapter.value
+	? session.value && !unavailable.value
+	: socketCounts.value?.tcp_established != null || socketCounts.value?.udp_endpoints != null));
 const uploadedText = computed(() => {
 	const current = session.value;
 	return formatBytes(current ? counterTotal(current.sent, current.latest.sent_bytes) : 0);
@@ -49,11 +74,21 @@ const downloadedText = computed(() => {
 	const current = session.value;
 	return formatBytes(current ? counterTotal(current.received, current.latest.received_bytes) : 0);
 });
+const metricSeries = computed(() => [
+	{ label: '上传', icon: Top, rate: uploadRate.value, total: uploadedText.value },
+	{ label: '下载', icon: Bottom, rate: downloadRate.value, total: downloadedText.value, download: true },
+]);
 const monitoredFor = computed(() =>
 	session.value?.startedAt
 		? formatDuration(Math.floor((clock.value - session.value.startedAt) / 1000))
 		: '00:00',
 );
+const monitorLabel = computed(() => {
+	if (!props.active) return '已暂停';
+	if (monitoring.value) return session.value ? `监控时长 ${monitoredFor.value}` : '监测中';
+	if (unavailable.value) return '暂不可用';
+	return reading.value ? '连接中' : '等待数据';
+});
 
 let timer: number | undefined;
 let sampling = false;
@@ -67,15 +102,11 @@ function trafficKey(selected: AdapterInfo): string {
 		: 'name:' + selected.name + ':' + (selected.mac ?? selected.if_index ?? '');
 }
 
-function sparkline(values: number[]) {
-	// 固定 60 秒窗口；缩放基于当前窗口峰值并留出顶部余量，零流量贴近基线。
-	const peak = Math.max(0, ...values);
-	const scale = Math.max(1024, peak * 1.18);
+function sparkline(values: number[], max: number) {
 	const points = values.map((value, index) => ({
-		x: (index / Math.max(1, values.length - 1)) * 120,
-		y: 26 - (Math.max(0, value) / scale) * 21,
+		x: index * 120 / (HISTORY_WINDOW_SECONDS - 1),
+		y: 29.75 - (Math.max(0, value) / max) * 29.25,
 	}));
-	if (!points.length) return 'M0 26 L120 26';
 	// 二次曲线只柔化折点，采样点本身仍来自真实速率，不做均值滤波。
 	let path = `M${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
 	for (let i = 1; i < points.length - 1; i++) {
@@ -99,8 +130,9 @@ function pushHistory() {
 function resetHistory() {
 	uploadRate.value = 0;
 	downloadRate.value = 0;
-	uploadHistory.value = Array(HISTORY_WINDOW_SECONDS).fill(0);
-	downloadHistory.value = Array(HISTORY_WINDOW_SECONDS).fill(0);
+	historyEpoch.value++;
+	uploadHistory.value = emptyHistory();
+	downloadHistory.value = emptyHistory();
 }
 
 function newSession(counters: AdapterTrafficCounters, startedAt = counters.sampled_at): TrafficSession {
@@ -227,6 +259,30 @@ watch(adapters, (available) => {
 	}
 });
 
+watch(() => props.active, (active, _, onCleanup) => {
+	if (!active) return;
+	let pending = false;
+	let cancelled = false;
+	async function refreshSockets() {
+		if (pending) return;
+		pending = true;
+		try {
+			const counts = await getSocketCounts();
+			if (!cancelled) socketCounts.value = counts;
+		} catch {
+			if (!cancelled) socketCounts.value = null;
+		} finally {
+			pending = false;
+		}
+	}
+	void refreshSockets();
+	const interval = window.setInterval(refreshSockets, SOCKET_SAMPLE_MS);
+	onCleanup(() => {
+		cancelled = true;
+		window.clearInterval(interval);
+	});
+}, { immediate: true });
+
 watch([() => props.active, adapterKey, () => adapter.value?.name, () => adapter.value?.if_index], ([active, key]) => {
 	sampleGeneration++;
 	lastRateSample = null;
@@ -238,7 +294,7 @@ watch([() => props.active, adapterKey, () => adapter.value?.name, () => adapter.
 	}
 	if (active && key) {
 		void sample();
-		timer = window.setInterval(() => void sample(), 1000);
+		timer = window.setInterval(() => void sample(), TRAFFIC_SAMPLE_MS);
 	}
 }, { immediate: true });
 
@@ -250,123 +306,109 @@ onUnmounted(() => {
 </script>
 
 <template>
-	<section class="traffic-card panel" :class="{ 'has-motion': active && animate }">
+	<section class="traffic-card panel">
 		<div class="traffic-header">
-			<div class="traffic-heading">
-				<span class="traffic-title">流量监控</span>
-			</div>
-			<div class="traffic-controls">
-				<span class="monitor-state" :class="{ unavailable, 'is-live': active && session && !unavailable }">
-					<i></i>{{ unavailable ? '暂不可用' : session ? '实时监测' : reading ? '连接中' : '等待数据' }}
-				</span>
-				<CompactTooltip text="重置本次累计">
-					<button type="button" class="reset-button" aria-label="重置本次累计" :disabled="!session" @click="resetSession">
-						<el-icon><RefreshRight /></el-icon>
-					</button>
-				</CompactTooltip>
-			</div>
+			<span class="traffic-title">网络监控</span>
+			<span class="monitor-state" :class="{ unavailable: active && unavailable, 'is-live': active && monitoring }">
+				<i aria-hidden="true"></i>{{ monitorLabel }}
+			</span>
 		</div>
-		<CompactTooltip v-if="adapter" :text="adapter.description">
-			<div class="traffic-adapter">
-				{{ adapter.name }}<span v-if="adapter.description"> · {{ adapter.description }}</span>
-			</div>
+		<CompactTooltip v-if="adapter" :text="adapterLabel">
+			<div class="traffic-adapter" tabindex="0">{{ adapterLabel }}</div>
 		</CompactTooltip>
 		<div v-else class="traffic-adapter muted">请选择网卡以查看流量</div>
 
-		<div class="traffic-metrics">
-			<div class="metric-item">
-				<div class="metric-current">
-					<span class="metric-label"><el-icon><Top /></el-icon>上传</span>
-					<strong>{{ unavailable ? '—' : formatRate(uploadRate) }}</strong>
-				</div>
-				<svg class="metric-wave upload-wave" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true"><path class="grid-line" d="M0 3 H120 M0 13 H120 M0 23 H120" /><path class="wave-area" :d="uploadArea" /><path class="wave-line" :d="uploadPath" /></svg>
-				<div class="metric-total"><span>累计</span><strong>{{ uploadedText }}</strong></div>
+		<dl class="traffic-series" aria-label="当前网卡流量">
+			<div v-for="metric in metricSeries" :key="metric.label" class="metric-summary" :class="{ 'is-download': metric.download }">
+				<dt class="metric-label"><el-icon aria-hidden="true"><component :is="metric.icon" /></el-icon>{{ metric.label }}</dt>
+				<dd class="metric-value">{{ !session || unavailable ? '—' : formatRate(metric.rate) }}</dd>
+				<dt class="metric-total-label">累计</dt>
+				<dd class="metric-total">{{ session ? metric.total : '—' }}</dd>
 			</div>
-			<div class="metric-item is-download">
-				<div class="metric-current">
-					<span class="metric-label"><el-icon><Bottom /></el-icon>下载</span>
-					<strong>{{ unavailable ? '—' : formatRate(downloadRate) }}</strong>
+		</dl>
+
+		<figure class="traffic-plot">
+			<figcaption class="traffic-plot-caption">最近 {{ HISTORY_WINDOW_SECONDS }} 秒</figcaption>
+			<div class="traffic-chart">
+				<div class="traffic-axis" aria-hidden="true">
+					<span v-for="tick in axisLabels" :key="tick.position" :style="{ top: tick.position }">{{ tick.text }}</span>
 				</div>
-				<svg class="metric-wave download-wave" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true"><path class="grid-line" d="M0 3 H120 M0 13 H120 M0 23 H120" /><path class="wave-area" :d="downloadArea" /><path class="wave-line" :d="downloadPath" /></svg>
-				<div class="metric-total"><span>累计</span><strong>{{ downloadedText }}</strong></div>
+				<TrafficWave
+					:plot="plot"
+					:visible-samples="HISTORY_WINDOW_SECONDS"
+					:sample-ms="TRAFFIC_SAMPLE_MS"
+					:epoch="historyEpoch"
+					:animate="active && animate"
+				/>
 			</div>
+		</figure>
+
+		<div class="traffic-footnote">
+			<CompactTooltip :text="socketHint">
+				<dl class="socket-counts" aria-label="整机网络统计" tabindex="0">
+					<div class="socket-count">
+						<dt><el-icon aria-hidden="true"><Connection /></el-icon>TCP 已建立</dt>
+						<dd>{{ socketCounts?.tcp_established == null ? '—' : countFormat.format(socketCounts.tcp_established) }}</dd>
+					</div>
+					<div class="socket-count socket-count--udp">
+						<dt><el-icon aria-hidden="true"><Share /></el-icon>UDP 端点</dt>
+						<dd>{{ socketCounts?.udp_endpoints == null ? '—' : countFormat.format(socketCounts.udp_endpoints) }}</dd>
+					</div>
+				</dl>
+			</CompactTooltip>
+			<CompactTooltip text="重置本次累计。关闭监控或退出软件后清零。">
+				<button type="button" class="reset-button" aria-label="重置本次累计" :disabled="!session" @click="resetSession">
+					<el-icon aria-hidden="true"><RefreshRight /></el-icon>
+				</button>
+			</CompactTooltip>
 		</div>
-		<div class="traffic-footnote"><span>监控时长 {{ monitoredFor }}</span><span>关闭监控或退出软件后清零</span></div>
 	</section>
 </template>
 
 <style scoped>
 .traffic-card {
+	--traffic-surface: color-mix(in srgb, var(--panel-bg), var(--text-primary) 4%);
 	container-type: inline-size;
 	flex: none;
 	padding: 12px;
 	border-radius: var(--radius);
 	background: var(--panel-glass);
 }
-.traffic-header,
-.traffic-heading,
-.traffic-controls,
-.metric-current,
-.metric-total {
+.traffic-header {
 	display: flex;
 	align-items: center;
-}
-.traffic-header {
 	justify-content: space-between;
 	gap: 8px;
 }
-.traffic-heading {
-	gap: 8px;
-}
-
 .traffic-title {
 	font-size: 13px;
 	font-weight: 650;
 	letter-spacing: 0.02em;
-}
-.traffic-controls {
-	gap: 8px;
 }
 .monitor-state {
 	display: inline-flex;
 	flex: none;
 	align-items: center;
 	gap: 5px;
-	color: var(--state-live);
+	padding: 2px 7px;
+	border-radius: 999px;
+	background: var(--traffic-surface);
+	color: var(--text-secondary);
 	font-size: 10px;
+	font-variant-numeric: tabular-nums;
 }
 .monitor-state i {
-	position: relative;
+	flex: none;
 	width: 6px;
 	height: 6px;
 	border-radius: 50%;
 	background: currentColor;
 }
-.has-motion .monitor-state.is-live i {
-	animation: monitor-pulse 1.8s ease-in-out infinite;
+.monitor-state.is-live i {
+	background: var(--state-live);
 }
-.has-motion .monitor-state.is-live i::before {
-	content: '';
-	position: absolute;
-	inset: -2px;
-	border-radius: inherit;
-	background: currentColor;
-	animation: monitor-halo 1.8s ease-in-out infinite;
-}
-@keyframes monitor-pulse {
-	0%,
-	100% {
-		opacity: 0.65;
-		transform: scale(0.85);
-	}
-	50% {
-		opacity: 1;
-		transform: scale(1.15);
-	}
-}
-@keyframes monitor-halo {
-	0%, 100% { opacity: 0.22; transform: scale(0.7); }
-	50% { opacity: 0; transform: scale(1.45); }
+.monitor-state.is-live {
+	background: color-mix(in srgb, var(--state-live) 9%, var(--panel-bg));
 }
 .monitor-state.unavailable {
 	color: var(--danger);
@@ -376,17 +418,20 @@ onUnmounted(() => {
 	place-items: center;
 	width: 25px;
 	height: 25px;
+	margin-inline-start: auto;
 	border: 0;
 	border-radius: 6px;
 	background: transparent;
 	color: var(--text-secondary);
 	cursor: pointer;
-	transition: color 0.15s, background 0.15s;
+	transition: color 0.15s;
 }
 .reset-button:hover:not(:disabled) {
 	color: var(--accent);
 }
-.reset-button:focus-visible {
+.reset-button:focus-visible,
+.traffic-adapter:focus-visible,
+.socket-counts:focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: 2px;
 }
@@ -394,89 +439,145 @@ onUnmounted(() => {
 	opacity: 0.45;
 	cursor: not-allowed;
 }
-@media (prefers-reduced-motion: reduce) {
-	.has-motion .monitor-state.is-live i,
-	.has-motion .monitor-state.is-live i::before {
-		animation: none;
-	}
-	.has-motion .metric-wave :is(.wave-area, .wave-line) {
-		transition: none;
-	}
-}
 .traffic-adapter {
 	margin-top: 5px;
-	overflow: hidden;
 	color: var(--text-secondary);
 	font-size: 10px;
+	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-.traffic-metrics {
+.traffic-series {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
-	margin-top: 9px;
-	border: 1px solid var(--panel-border);
-	border-radius: 9px;
-	background: linear-gradient(110deg, var(--accent-soft), var(--panel-bg) 48%, var(--panel-bg) 52%, rgba(74, 222, 128, 0.045));
+	column-gap: 8px;
+	margin: 8px 0 0;
 }
-
-.metric-item {
+.metric-summary {
 	--metric-color: var(--accent);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 2px 6px;
 	min-width: 0;
-	padding: 7px 9px 6px;
+	padding: 7px 9px;
+	border-radius: 6px;
+	background: var(--traffic-surface);
 }
-.metric-item.is-download {
+.metric-summary.is-download {
 	--metric-color: var(--success);
 }
-.metric-wave { display:block; width:100%; height:30px; margin:4px 0 2px; pointer-events:none; overflow:visible; }
-.metric-wave .grid-line { fill:none; stroke:var(--panel-border); stroke-width:.65; stroke-dasharray:2 2; opacity:.75; }
-.metric-wave .wave-area { fill:var(--accent); fill-opacity:.16; stroke:none; }
-.metric-wave .wave-line { fill:none; stroke:var(--accent); stroke-width:.8; stroke-linecap:round; stroke-linejoin:round; }
-.has-motion .metric-wave :is(.wave-area, .wave-line) { transition: d .35s ease; }
-.download-wave .wave-area { fill:var(--success); }
-.download-wave .wave-line { stroke:var(--success); }
-.metric-item + .metric-item {
-	border-left: 1px solid var(--panel-border);
+.socket-counts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	margin: 0;
 }
-.metric-current,
-.metric-total {
-	justify-content: space-between;
-	gap: 8px;
+.socket-count {
+	--socket-color: var(--accent);
+	display: flex;
+	align-items: baseline;
+	gap: 5px;
+	padding-block: 3px;
+	color: color-mix(in srgb, var(--socket-color) 75%, var(--text-primary));
+}
+.socket-count--udp {
+	--socket-color: var(--success);
+}
+.socket-count dt {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	font-size: 10px;
+	font-weight: 550;
+	white-space: nowrap;
+}
+.socket-count dd {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 650;
+	font-variant-numeric: tabular-nums;
+}
+.traffic-plot-caption {
+	margin-bottom: 7px;
+	color: var(--text-secondary);
+	font-size: 9px;
+}
+.traffic-plot {
+	margin: 8px 0 0;
+	padding: 7px 8px;
+	border-radius: 6px;
+	background: var(--traffic-surface);
+}
+.traffic-chart {
+	display: grid;
+	grid-template-columns: 48px minmax(0, 1fr);
+	column-gap: 6px;
+}
+.traffic-axis {
+	position: relative;
+	color: var(--text-secondary);
+	font-size: 9px;
+	font-variant-numeric: tabular-nums;
+}
+.traffic-axis span {
+	position: absolute;
+	inset-inline-end: 0;
+	transform: translateY(-50%);
+	white-space: nowrap;
 }
 .metric-label {
+	grid-area: 1 / 1;
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
 	color: var(--metric-color);
 	font-size: 10px;
+	font-weight: 600;
+	line-height: 1.4;
 }
 .metric-label :deep(.el-icon) {
 	color: var(--metric-color);
 	font-size: 11px;
 }
-.metric-current > strong {
+.metric-value {
+	grid-area: 2 / 1;
+	margin: 0;
 	color: var(--metric-color);
+	font-size: 15px;
+	font-weight: 500;
+	line-height: 1.25;
+	font-variant-numeric: tabular-nums;
+}
+.metric-total-label {
+	grid-area: 1 / 2;
+	color: var(--text-secondary);
+	font-size: 10px;
+	line-height: 1.4;
+	text-align: end;
+}
+.metric-value,
+.metric-total {
+	align-self: last baseline;
+}
+.metric-total {
+	grid-area: 2 / 2;
+	margin: 0;
+	color: var(--text-primary);
 	font-size: 12px;
-	font-weight: 400;
+	font-weight: 500;
+	text-align: end;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
-.metric-total {
-	margin-top: 4px;
-	color: var(--text-secondary);
-	font-size: 9px;
-}
-.metric-total strong {
-	color: var(--metric-color);
-	font-size: 10px;
-	font-weight: 550;
-	font-variant-numeric: tabular-nums;
-}
 .traffic-footnote {
 	display: flex;
+	align-items: center;
 	justify-content: space-between;
-	gap: 8px;
+	flex-wrap: wrap;
+	gap: 4px 8px;
 	margin-top: 7px;
+	padding-top: 5px;
+	border-top: 1px solid var(--panel-border);
 	color: var(--text-secondary);
 	font-size: 9px;
 }
@@ -484,18 +585,8 @@ onUnmounted(() => {
 	.traffic-header {
 		flex-wrap: wrap;
 	}
-	.traffic-controls {
-		margin-left: auto;
-	}
-	.metric-item {
-		padding-right: 6px;
-		padding-left: 6px;
-	}
-	.metric-current {
-		gap: 4px;
-	}
-	.metric-current > strong {
-		font-size: 11px;
+	.metric-value {
+		font-size: 14px;
 	}
 }
 </style>

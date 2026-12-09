@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   AdapterSnapshot,
   AdapterTrafficCounters,
+  SocketCounts,
   AppConfig,
   IpProfile,
   PendingAction,
@@ -24,6 +25,7 @@ export const listAdapters = (force: boolean) =>
 export const scheduleAdapterRefresh = () => invoke<void>("schedule_adapter_refresh");
 export const getAdapterTraffic = (name: string, ifIndex: number | null) =>
   invoke<AdapterTrafficCounters>("get_adapter_traffic", { name, ifIndex });
+export const getSocketCounts = () => invoke<SocketCounts>("get_socket_counts");
 
 export const applyStatic = (input: StaticInput) =>
   invoke<string>("apply_static", { input });

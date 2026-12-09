@@ -2,6 +2,8 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
+import { QuestionFilled } from '@element-plus/icons-vue';
+import CompactTooltip from '@/components/CompactTooltip.vue';
 import { ElProgress } from 'element-plus';
 import 'element-plus/es/components/progress/style/css';
 import {
@@ -211,32 +213,32 @@ onUnmounted(cleanupProgress);
     <template #footer>
       <template v-if="phase === 'confirm'">
         <div class="update-footer">
-          <label class="keep-config snooze-option" :class="{ 'is-checked': snoozeChecked }">
-            <input v-model="snoozeChecked" type="checkbox" @change="onSnoozeChange" />
-            <span class="keep-config-check" aria-hidden="true">
-              <svg v-if="snoozeChecked" viewBox="0 0 16 16"><path d="m3.5 8.2 3 3 6-6.4" /></svg>
-            </span>
-            <span class="keep-config-copy">
-              <strong>不再自动弹出更新提示</strong>
-              <small>后续仅在设置图标保留红点提醒</small>
-            </span>
-          </label>
-          <div class="update-footer-row">
+          <div class="update-footer-options">
             <label class="keep-config" :class="{ 'is-checked': keepConfig }">
               <input v-model="keepConfig" type="checkbox" />
               <span class="keep-config-check" aria-hidden="true">
                 <svg v-if="keepConfig" viewBox="0 0 16 16"><path d="m3.5 8.2 3 3 6-6.4" /></svg>
               </span>
-              <span class="keep-config-copy">
-                <strong>保留现有配置</strong>
-              </span>
+              <span>保留现有配置</span>
             </label>
-            <div class="update-footer-actions">
-              <el-button @click="close">稍后再说</el-button>
-              <el-button type="primary" :disabled="!info?.assetUrl" @click="startUpdate"
-                >立即更新</el-button
-              >
+            <div class="snooze-option">
+              <label class="keep-config" :class="{ 'is-checked': snoozeChecked }">
+                <input v-model="snoozeChecked" type="checkbox" @change="onSnoozeChange" />
+                <span class="keep-config-check" aria-hidden="true">
+                  <svg v-if="snoozeChecked" viewBox="0 0 16 16"><path d="m3.5 8.2 3 3 6-6.4" /></svg>
+                </span>
+                <span>不再提示</span>
+              </label>
+              <CompactTooltip text="以后发现新版本时，设置图标会显示红点，更新窗口不会自动弹出。">
+                <button type="button" class="update-option-help" aria-label="不再提示的说明">
+                  <QuestionFilled aria-hidden="true" />
+                </button>
+              </CompactTooltip>
             </div>
+          </div>
+          <div class="update-footer-actions">
+            <el-button @click="close">稍后再说</el-button>
+            <el-button type="primary" :disabled="!info?.assetUrl" @click="startUpdate">立即更新</el-button>
           </div>
         </div>
       </template>
@@ -339,34 +341,72 @@ onUnmounted(cleanupProgress);
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 0;
-  padding: 0;
+  min-height: 28px;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.keep-config:hover {
-  background: transparent;
+.update-footer,
+.update-footer-options,
+.snooze-option {
+  display: flex;
+  align-items: center;
 }
 
 .update-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
 }
 
-.update-footer-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  width: 100%;
+.update-footer-options {
+  gap: 14px;
+}
+
+.snooze-option {
+  gap: 2px;
+}
+
+.update-option-help {
+  display: grid;
+  width: 22px;
+  height: 24px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: help;
+}
+
+.update-option-help svg {
+  width: 13px;
+  height: 13px;
+}
+
+.update-option-help:hover,
+.update-option-help:focus-visible {
+  color: var(--accent);
+}
+
+.update-option-help:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .update-footer-actions {
   display: flex;
   align-items: center;
   gap: 12px;
+  margin-inline-start: auto;
+}
+
+.update-footer-actions :deep(.el-button + .el-button) {
+  margin-inline-start: 0;
 }
 
 .keep-config input {
@@ -406,25 +446,6 @@ onUnmounted(cleanupProgress);
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-.keep-config-copy {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.keep-config-copy strong {
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.keep-config-copy small {
-  color: var(--text-secondary);
-  font-size: 11px;
 }
 
 .update-size {
