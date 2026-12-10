@@ -97,20 +97,20 @@ npm run app:build
 
 ## 下载产物
 
-最新版本见 [Releases](https://github.com/colour008/ipswitcher/releases)，当前 v2.4.3 产物如下：
+最新版本见 [Releases](https://github.com/colour008/ipswitcher/releases)，当前 v2.4.6 产物如下：
 
 | 产物 | 文件 | 说明 |
 | --- | --- | --- |
-| NSIS 安装包 | [IPSwitcher_2.4.3_x64-setup.exe](https://github.com/colour008/ipswitcher/releases/download/v2.4.3/IPSwitcher_2.4.3_x64-setup.exe) | x64 安装包，可选安装路径、创建桌面快捷方式 |
-| 绿色便携版 | [IPSwitcher_v2.4.3_portable.zip](https://github.com/colour008/ipswitcher/releases/download/v2.4.3/IPSwitcher_v2.4.3_portable.zip) | 解压即用，配置保存在程序同级目录 |
-| 免安装单文件 | [IPSwitcher.exe](https://github.com/colour008/ipswitcher/releases/download/v2.4.3/IPSwitcher.exe) | 单文件可执行程序 |
+| NSIS 安装包 | [IPSwitcher_2.4.6_x64-setup.exe](https://github.com/colour008/ipswitcher/releases/download/v2.4.6/IPSwitcher_2.4.6_x64-setup.exe) | x64 安装包，可选安装路径、创建桌面快捷方式 |
+| 绿色便携版 | [IPSwitcher_v2.4.6_portable.zip](https://github.com/colour008/ipswitcher/releases/download/v2.4.6/IPSwitcher_v2.4.6_portable.zip) | 解压即用，配置保存在程序同级目录 |
+| 免安装单文件 | [IPSwitcher.exe](https://github.com/colour008/ipswitcher/releases/download/v2.4.6/IPSwitcher.exe) | 单文件可执行程序 |
 
 ## 版本产品线
 
 项目自 v2.5.0 起分为 **Pro** 与 **lite** 两条维护线：
 
-- **lite 版（本仓库当前线，v2.4.3）**：保留网卡 IP/DNS 切换等常用功能，后续只维护发现的已知问题，不再新增功能。
-- **Pro 版（独立私有仓库 `ipswitcher-pro`，分支 `pro/2.5.0`）**：在 lite 常用功能基础上，加入内置诊断终端、本机状态监控、网卡识别增强、侧边栏折叠等较多新功能，后续功能持续增加。
+- **lite 版（本仓库当前线，v2.4.6）**：保留网卡 IP/DNS 切换等常用功能，后续只维护发现的已知问题，不再新增功能。
+- **Pro 版（独立仓库 `ipswitcher-pro`，分支 `pro/2.5.0`）**：在 lite 常用功能基础上，加入内置诊断终端、本机状态监控、网卡识别增强、侧边栏折叠等较多新功能，后续功能持续增加。
 
 详细使用说明见 [使用说明.md](./使用说明.md)。
 

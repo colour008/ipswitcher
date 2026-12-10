@@ -333,12 +333,12 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         None::<&str>,
     )?;
     app.manage(WidgetMenu(widget.clone()));
-    let auto_on = startup_cfg.autostart.unwrap_or(true);
+    let auto_on = autostart::supported() && startup_cfg.autostart.unwrap_or(true);
     let autostart_item = CheckMenuItem::with_id(
         app,
         "autostart",
         "开机自启",
-        true,
+        autostart::supported(),
         auto_on,
         None::<&str>,
     )?;
@@ -494,9 +494,13 @@ pub fn run() {
                 });
             }
 
-            // 开机自启：缺省开启，按配置同步注册表登记/移除
-            let auto_enabled = startup_cfg.autostart.unwrap_or(true);
-            let _ = autostart::apply(&app.handle(), auto_enabled);
+            // 正式版按配置同步登记。调试版使用同一用户配置，但不触碰启动项。
+            if autostart::supported() {
+                let auto_enabled = startup_cfg.autostart.unwrap_or(true);
+                if let Err(error) = autostart::apply(app.handle(), auto_enabled) {
+                    eprintln!("同步开机启动项失败：{error}");
+                }
+            }
 
             if let Some(window) = app.get_webview_window("main") {
                 // 启动按配置设置原生标题栏深浅（缺省深色）

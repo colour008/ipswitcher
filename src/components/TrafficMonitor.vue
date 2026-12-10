@@ -408,7 +408,7 @@ onUnmounted(() => {
 	background: var(--state-live);
 }
 .monitor-state.is-live {
-	background: color-mix(in srgb, var(--state-live) 9%, var(--panel-bg));
+	background: transparent;
 }
 .monitor-state.unavailable {
 	color: var(--danger);
